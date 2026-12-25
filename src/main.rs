@@ -135,12 +135,24 @@ async fn fetch_cached(app: &App, url: &str, ttl: u64) -> Result<(String, bool, u
 }
 
 async fn fetch_json_array(app: &App, url: &str, ttl: u64) -> Result<(Vec<Value>, bool), String> {
-    let (body, stale, _) = fetch_cached(app, url, ttl).await?;
-    match serde_json::from_str::<Value>(&body) {
-        Ok(Value::Array(v)) => Ok((v, stale)),
-        Ok(Value::Object(ref o)) if o.contains_key("message") => Ok((Vec::new(), stale)),
-        _ => Err("upstream response is not a JSON array".to_string()),
+    // Validate before trusting the cache: an upstream error page must not
+    // poison the cache for the whole TTL. On a bad body, evict and refetch.
+    for attempt in 0..2 {
+        let (body, stale, _) = fetch_cached(app, url, ttl).await?;
+        match serde_json::from_str::<Value>(&body) {
+            Ok(Value::Array(v)) => return Ok((v, stale)),
+            Ok(Value::Object(ref o)) if o.contains_key("message") => {
+                return Ok((Vec::new(), stale))
+            }
+            _ => {
+                app.cache.lock().unwrap().remove(url);
+                if attempt == 1 {
+                    return Err("upstream response is not a JSON array".to_string());
+                }
+            }
+        }
     }
+    unreachable!()
 }
 
 fn err_json(status: StatusCode, msg: &str) -> Response {
