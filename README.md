@@ -261,3 +261,10 @@ The global allocator is [mimalloc](https://github.com/microsoft/mimalloc) (featu
 - GNSS trends are tool estimates, not official rates; jump stations (>15 cm monthly jump) slopes are indicative only
 - Contours are a file catalog; rate/subsidence values inside the KML/SHP files are not parsed by this tool
 - Data copyright belongs to the providing agencies; for statistical reference only, administrative decisions must follow the latest official announcements and professional judgment
+
+<!-- related-projects -->
+## 相關專案 / Related projects
+
+- 台灣水資源開放系列入口 / Taiwan Water Open Series portal: https://github.com/thorughbred78ai-svg/taiwan-water-open-series
+- 全部公開專案 / All public projects: https://github.com/thorughbred78ai-svg?tab=repositories
+- 創作者 / Creator: HHHuang（MIT License）
