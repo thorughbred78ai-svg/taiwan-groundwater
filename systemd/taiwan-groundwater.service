@@ -1,0 +1,14 @@
+[Unit]
+Description=Taiwan Groundwater & Land-Subsidence Analysis (Rust axum)
+After=network.target
+
+[Service]
+Environment=MIMALLOC_ARENA_EAGER_COMMIT=0 MIMALLOC_PURGE_DELAY=0
+ExecStart=%h/projects/taiwan-groundwater/target/release/taiwan-groundwater
+WorkingDirectory=%h/projects/taiwan-groundwater
+Environment=IDLE_TIMEOUT_SECS=600
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

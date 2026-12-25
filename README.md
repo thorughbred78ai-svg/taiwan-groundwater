@@ -1,0 +1,263 @@
+# 台灣地下水與地層下陷分析（taiwan-groundwater）
+
+[繁體中文](#繁體中文) | [English](#english)
+
+## 繁體中文
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-groundwater)](https://github.com/thorughbred78ai-svg/taiwan-groundwater/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water%20Open%20Series-%237-0e7c9c)](#台灣水資源開放系列)
+
+![主畫面截圖 Screenshot](docs/screenshot.png)
+
+**一行啟動 / Quick start：** `git clone https://github.com/thorughbred78ai-svg/taiwan-groundwater.git && cd taiwan-groundwater && cargo run --release`，然後開啟 <http://127.0.0.1:8908>。預編譯 binary（Linux x86_64）見 [Releases](https://github.com/thorughbred78ai-svg/taiwan-groundwater/releases)。
+
+創作者：HHHuang。授權：MIT（見 LICENSE）。台灣水資源開放系列 #7。
+
+Rust axum 單一服務，彙總經濟部水利署免金鑰開放資料：地下水觀測井目錄（井況 + 年度/歷年水位統計）、IoW 即時地下水位、縣市/地下水區水位距平、地層下陷 GNSS 固定站高程趨勢與累積下陷/下陷速率等值線圖檔目錄，並提供水位序列趨勢檢定（Mann-Kendall + Theil-Sen + 迴歸）與 CSV 下載/匯入。下陷趨勢為本工具估計、非官方速率；不假造即時沉陷量。
+
+## 資料來源（實測）
+
+以下來源於 2026-12-25 實測，免金鑰可取得且品質足夠才串接；未串接者明標原因，不假造資料：
+
+| 來源 | 上游 | 金鑰 | 實測結果（2026-12-25） | 本服務 API |
+|---|---|---|---|---|
+| 地下水水位觀測井井況 | [data.gov.tw/dataset/32718](https://data.gov.tw/dataset/32718)／`opendata.wra.gov.tw/api/v2/3e86faea-…` | 免 | 200，1,006 口井（934 口未廢站）、20 縣市、11 地下水區；井號尾 8 碼與年度/歷年統計對接（年度 828/830、歷年 999/1,156）。個別列縣市與地址不一致（如首列），已標示 | `GET /api/wells` |
+| 地下水水位年度統計 | [data.gov.tw/dataset/22224](https://data.gov.tw/dataset/22224)／`opendata.wra.gov.tw/api/v2/f3ae2889-…` | 免 | 200，僅最新一年（2025 年 830 井）年平均/最高日/最低日水位，平均海水面基準；上游每年覆寫、無逐年序列 | `GET /api/wells` |
+| 地下水水位歷年統計 | [data.gov.tw/dataset/32717](https://data.gov.tw/dataset/32717)／`opendata.wra.gov.tw/api/v2/d481a040-…` | 免 | 200，每井一列歷年彙總 1,156 井（歷年年平均日水位、歷年最高/最低、觀測年數），非逐年序列；距平基準 | `GET /api/wells`、`/api/wells/summary` |
+| 水利署 IoW 即時地下水位 | `iot.wra.gov.tw/groundwaterlevel/stations`（免驗證） | 免 | 200，782 站最新水位，728 站 1 小時內更新；與井況井號無公開對接鍵，不宣稱逐井配對 | `GET /api/realtime` |
+| 水利署地層下陷 GNSS 測站監測資訊 | [data.gov.tw/dataset/36694](https://data.gov.tw/dataset/36694)／`opendata.wra.gov.tw/api/v2/d98a5c3b-…` | 免 | 200，38 站、2011–2025 每日高程 76,970 筆；月平均趨勢估計（Sen 斜率最快約 −5.15 cm/年，雲林秀潭國小 2017–2025）。個別站月平均高程有 >15 cm 跳階（疑設備/基準變更，最大 5.2 m），已標示、排序採 Sen 斜率 | `GET /api/subsidence` |
+| 水利署地層下陷累積下陷量等值線 | [data.gov.tw/dataset/58361](https://data.gov.tw/dataset/58361) | 免 | 200，100 個 KML/SHP 圖檔目錄（地區 × 測量期間，如雲林 1992–2024）；公開者為等值線圖檔、非數值表 | `GET /api/subsidence` |
+| 水利署地層下陷平均下陷速率等值線 | [data.gov.tw/dataset/58362](https://data.gov.tw/dataset/58362) | 免 | 200，48 個圖檔，2002–2025 年逐年區域平均速率等值線（KML/SHP）；速率值在圖檔內、非即時速率 | `GET /api/subsidence` |
+| 地質調查及礦業管理署 InSAR 地表變形 | — | — | **未串接**：公開以調查報告/PDF 為主，未找到免金鑰機器可讀資料集 | — |
+| 深層水準樁/磁環分層監測井 | [data.gov.tw/dataset/58335](https://data.gov.tw/dataset/58335)、58339 | 免 | **未串接（本版）**：年度基本資料/監測資訊檔，列入後續擴充 | — |
+| MODFLOW 6（USGS，CC0）/FloPy（CC0/BSD） | — | — | 僅參考地下水流與壓密沉陷概念，未內建數值模式；不複製 GPL 程式碼 | — |
+
+上游資料由服務端快取（即時 10 分鐘、年/月資料 6 小時）；抓取失敗回舊快取並標示 `stale`。首次載入需抓取多個上游（GNSS 約 16 MB），可能需十餘秒。
+
+### 判讀邊界（重要）
+
+- **距平** = 最新年度（2025）年平均水位 − 歷年年平均日水位，中位數彙總；|距平| > 5 m 之井視為異常值排除於距平統計並於目錄標示。水位為平均海水面基準高程，不同井地勢不同，跨井比較絕對高程無意義。
+- 年度統計僅最新一年、歷年統計為每井彙總，**皆非逐年歷線**；逐年趨勢請以「趨勢檢定」匯入序列，或參考 GNSS 月平均序列。
+- GNSS 趨勢為本工具以月平均高程估計（迴歸/Sen/Mann-Kendall），**非水利署官方下陷速率**；季節性、跳階與基準效應會影響估計，跳階站已標示。
+- 等值線圖檔期間為**測量年份**（水準檢測/InSAR 等大範圍測量），非即時沉陷速率；圖檔內含速率/下陷量等值線，本工具只提供目錄與下載連結。
+- 與抽水量對照：農業/工業/生活用水與水權登記量見系列成員 [taiwan-water-use](https://github.com/thorughbred78ai-svg/taiwan-water-use)（8906）；本工具不硬串抽水量，建議縣市距平與該工具縣市用水量並列判讀。
+
+## 功能
+
+- 總覽：觀測井/年度統計/IoW 即時站/GNSS 測站統計、最快下陷估計（Sen）、縣市距平發散條圖
+- 觀測井目錄：縣市/地下水區/井況/關鍵字篩選，井深、井頂高、年平均/最高/最低、歷年平均、距平與異常標示、觀測年數
+- 即時水位：IoW 782 站最新水位、1 小時新鮮度、縣市站數與水位中位數
+- 縣市變化：縣市/地下水區距平中位數與四分位、井數、井深中位數
+- 地層下陷：GNSS 38 站月平均歷線圖、迴歸/Sen/近 3 年斜率、Mann-Kendall p 值、跳階標示；等值線圖檔目錄（類別/地區篩選、KML/SHP 下載）
+- 趨勢檢定：使用者 CSV 序列（分組）歷線、平均/最高/最低、Mann-Kendall（雙尾含同值校正）、Theil-Sen 與迴歸斜率；民國年自動換算；個資欄位匯入即捨棄
+- CSV 下載：觀測井、縣市彙總、即時水位、GNSS 趨勢、等值線目錄（UTF-8 BOM，含來源註記列）
+- 資料來源頁：串接狀態、上游筆數、未串接原因
+
+## 語言切換
+
+頁首有 **繁中 / EN** 按鈕，可即時切換繁體中文/English：介面字串、圖表、表格、placeholder 與動態摘要雙語，偏好存 localStorage（`taiwan-groundwater-lang`）。縣市/地下水區有英文對照（選項 value 保留中文）；鄉鎮、井名、測站名為專有名詞，英文介面維持原文（專名允許清單）。
+
+## REST API
+
+```text
+GET  /api/health
+GET  /api/sources                                            # 來源與串接狀態
+GET  /api/wells?county=&zone=&status=active|disused|all&q=&limit=200
+GET  /api/wells/summary?group=county|zone                    # 距平中位數彙總
+GET  /api/realtime?county=&q=&limit=200                      # IoW 即時地下水位
+GET  /api/subsidence                                         # GNSS 趨勢 + 等值線目錄
+GET  /api/export.csv?dataset=wells|county-summary|realtime|gnss|contours
+POST /api/import  {"csv":"year,well,level_m\n2015,A,12.4\n2016,A,12.1\n"}
+```
+
+範例：[`examples/python.py`](examples/python.py)（Python 標準函式庫）。
+
+## 建置與執行
+
+需求：Rust toolchain、系統 `curl`（上游抓取以 curl 子程序進行，免額外 HTTP 相依）。
+
+```bash
+cargo build --release
+./target/release/taiwan-groundwater
+# 開啟 http://127.0.0.1:8908（PORT 環境變數可改埠，預設綁 127.0.0.1:8908）
+cargo test
+```
+
+## systemd socket activation（閒置自動停）
+
+程式支援 systemd socket activation（無額外依賴）：由 `taiwan-groundwater.socket`
+常駐監聽 `127.0.0.1:8908`，第一個連線進來才喚醒 `taiwan-groundwater.service`
+（systemd 以 fd 3 傳入 listening socket，程式偵測 `LISTEN_FDS` 後接手）；
+閒置超過 `IDLE_TIMEOUT_SECS` 秒（service 預設 600，設 0 停用）程式自行
+以 exit 0 結束（`Restart=on-failure` 不會重啟），socket 仍在，下次連線
+再喚醒。直接執行 binary（無 `LISTEN_FDS`）則照常自行 bind。
+
+unit 範例在 [`systemd/`](systemd/)：
+
+```bash
+cp systemd/taiwan-groundwater.service systemd/taiwan-groundwater.socket ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user disable --now taiwan-groundwater.service   # service 不要 enable
+systemctl --user enable --now taiwan-groundwater.socket     # 只 enable socket
+curl http://127.0.0.1:8908/                   # 首次連線喚醒
+```
+
+## 記憶體分配器
+
+全域分配器採 [mimalloc](https://github.com/microsoft/mimalloc)（feature `mimalloc`，預設啟用）；以 `cargo build --release --no-default-features` 可改回系統分配器。小型服務建議設定環境變數 `MIMALLOC_ARENA_EAGER_COMMIT=0` 與 `MIMALLOC_PURGE_DELAY=0` 降低閒置 RSS（systemd unit 已設定）。
+
+## 台灣水資源開放系列
+
+| 埠 | 專案 | 說明 |
+|---|---|---|
+| 8888 | [taoyuan-impact](https://github.com/thorughbred78ai-svg/taoyuan-impact) | 桃園災害影響評估 |
+| 8899 | [storm-sewer-analyzer](https://github.com/thorughbred78ai-svg/storm-sewer-analyzer) | 雨水下水道分析 |
+| 8900 | [river-smart-platform](https://github.com/thorughbred78ai-svg/river-smart-platform) | 河川智慧平台 |
+| 8901 | [taiwan-water-data](https://github.com/thorughbred78ai-svg/taiwan-water-data) | 台灣即時水情 API 整合 SDK |
+| 8902 | [taiwan-idf](https://github.com/thorughbred78ai-svg/taiwan-idf) | 台灣降雨頻率／IDF 工具 |
+| 8903 | [taiwan-water-quality](https://github.com/thorughbred78ai-svg/taiwan-water-quality) | 台灣水質指標 RPI/CTSI 計算 |
+| 8904 | [taiwan-1d-hydraulics](https://github.com/thorughbred78ai-svg/taiwan-1d-hydraulics) | 台灣一維水理檢核工具 |
+| 8905 | [taiwan-outflow-check](https://github.com/thorughbred78ai-svg/taiwan-outflow-check) | 台灣開發出流檢核工具 |
+| 8906 | [taiwan-water-use](https://github.com/thorughbred78ai-svg/taiwan-water-use) | 台灣水權與用水統計 |
+| 8907 | [taiwan-flood-impact](https://github.com/thorughbred78ai-svg/taiwan-flood-impact) | 台灣洪水影響評估引擎 |
+| 8908 | **taiwan-groundwater（本專案）** | 台灣地下水與地層下陷分析 |
+
+## 限制
+
+- 年度統計僅最新一年、歷年統計為每井彙總，無逐年水位序列；距平為兩者差值，非長期趨勢檢定
+- 井況個別列縣市/地址不一致、歷年統計個別極值含哨兵值（−99.99 等已排除）；分層代碼表未公開於詮釋資料
+- IoW 即時站與井況井號無公開對接鍵，不做逐井配對
+- GNSS 趨勢為工具估計非官方速率；跳階站（>15 cm 月跳階）斜率僅供參考
+- 等值線為圖檔目錄，速率/下陷量數值在 KML/SHP 內，本工具未解析圖檔內容
+- 資料著作權歸原提供機關所有；本工具僅供統計查詢參考，行政決策請以主管機關最新公告為準並經專業判斷
+
+---
+
+## English
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-groundwater)](https://github.com/thorughbred78ai-svg/taiwan-groundwater/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water%20Open%20Series-%237-0e7c9c)](#taiwan-water-open-series)
+
+![Screenshot](docs/screenshot.png)
+
+**Quick start:** `git clone https://github.com/thorughbred78ai-svg/taiwan-groundwater.git && cd taiwan-groundwater && cargo run --release`, then open <http://127.0.0.1:8908>. Prebuilt binary (Linux x86_64) on [Releases](https://github.com/thorughbred78ai-svg/taiwan-groundwater/releases).
+
+Creator: HHHuang. License: MIT (see LICENSE). Taiwan Water Open Series #7.
+
+A single Rust axum service aggregating key-free WRA open data: groundwater observation-well catalog (profile + annual/historical level statistics), IoW realtime groundwater levels, county/zone level anomalies, land-subsidence GNSS height trends and cumulative/rate contour-map catalog, plus level-series trend tests (Mann-Kendall + Theil-Sen + OLS) and CSV download/import. Subsidence trends are this tool's estimates, not official rates; no realtime subsidence is fabricated.
+
+## Data sources (verified live)
+
+Verified on 2026-12-25; only key-free sources of sufficient quality are integrated, and non-integrated sources are labelled with reasons. Nothing is fabricated:
+
+| Source | Upstream | Key | Verified result (2026-12-25) | API |
+|---|---|---|---|---|
+| Groundwater observation-well profile | [data.gov.tw/dataset/32718](https://data.gov.tw/dataset/32718) / `opendata.wra.gov.tw/api/v2/3e86faea-…` | None | 200, 1,006 wells (934 active), 20 counties, 11 groundwater zones; last 8 chars of the profile ID join to annual/historical stats (828/830 and 999/1,156). A few rows have county/address mismatches, flagged | `GET /api/wells` |
+| Groundwater level annual statistics | [data.gov.tw/dataset/22224](https://data.gov.tw/dataset/22224) / `opendata.wra.gov.tw/api/v2/f3ae2889-…` | None | 200, latest year only (830 wells in 2025): annual mean / max daily / min daily level vs mean sea level; overwritten yearly, no yearly series | `GET /api/wells` |
+| Groundwater level historical statistics | [data.gov.tw/dataset/32717](https://data.gov.tw/dataset/32717) / `opendata.wra.gov.tw/api/v2/d481a040-…` | None | 200, one summary row per well, 1,156 wells (historical annual-mean daily level, extremes, observation years); anomaly baseline, not a yearly series | `GET /api/wells`, `/api/wells/summary` |
+| WRA IoW realtime groundwater level | `iot.wra.gov.tw/groundwaterlevel/stations` (no-auth) | None | 200, 782 stations, 728 updated within 1 h; no public join key to profile well IDs, so no per-well pairing is claimed | `GET /api/realtime` |
+| WRA land-subsidence GNSS monitoring | [data.gov.tw/dataset/36694](https://data.gov.tw/dataset/36694) / `opendata.wra.gov.tw/api/v2/d98a5c3b-…` | None | 200, 38 stations, 76,970 daily heights 2011–2025; monthly-mean trend estimates (fastest Sen slope about −5.15 cm/yr, Xiutan Elementary, Yunlin, 2017–2025). Some stations show >15 cm monthly-mean jumps (suspected equipment/datum changes, max 5.2 m), flagged; ranking uses Sen slope | `GET /api/subsidence` |
+| WRA cumulative-subsidence contours | [data.gov.tw/dataset/58361](https://data.gov.tw/dataset/58361) | None | 200, catalog of 100 KML/SHP map files (region × survey period, e.g. Yunlin 1992–2024); contour files, not numeric tables | `GET /api/subsidence` |
+| WRA mean subsidence-rate contours | [data.gov.tw/dataset/58362](https://data.gov.tw/dataset/58362) | None | 200, 48 files, yearly regional mean-rate contours 2002–2025 (KML/SHP); rate values live inside the files, not realtime rates | `GET /api/subsidence` |
+| GSMMA InSAR surface deformation | — | — | **Not integrated**: published mainly as reports/PDFs; no key-free machine-readable dataset found | — |
+| Deep benchmarks / magnetic-ring wells | [data.gov.tw/dataset/58335](https://data.gov.tw/dataset/58335), 58339 | None | **Not integrated in this version**: annual basic/monitoring files, planned expansion | — |
+| MODFLOW 6 (USGS, CC0) / FloPy (CC0/BSD) | — | — | Concept reference for groundwater flow and compaction only; no numerical model built in, no GPL code copied | — |
+
+Upstream responses are cached server-side (realtime 10 min, annual/monthly data 6 h); on fetch failure the stale cache is served and flagged `stale`. First load fetches several upstreams (GNSS about 16 MB) and may take ten-plus seconds.
+
+### Reading bounds (important)
+
+- **Anomaly** = latest-year (2025) annual mean level minus the historical annual-mean daily level, summarized by medians; wells with |anomaly| > 5 m are excluded from anomaly statistics and flagged in the catalog. Levels are elevations vs mean sea level; comparing absolute elevations across wells is meaningless.
+- The annual dataset holds only the latest year and the historical dataset is a per-well summary; **neither is a yearly hydrograph**. For yearly trends, import a series under Trend test, or use the GNSS monthly series.
+- GNSS trends are this tool's monthly-mean estimates (OLS/Sen/Mann-Kendall), **not official WRA subsidence rates**; seasonality, jumps and reference-frame effects influence them, and jump stations are flagged.
+- Contour-file periods are **survey years** (levelling/InSAR areal surveys), not realtime rates; the files contain the rate/subsidence contours, and this tool provides the catalog and download links only.
+- Pumping cross-check: agriculture/industry/domestic use and registered water rights are in the series member [taiwan-water-use](https://github.com/thorughbred78ai-svg/taiwan-water-use) (8906); this tool does not hard-wire pumping volumes — read county anomalies alongside that tool's county water use.
+
+## Features
+
+- Overview: well/annual-stats/IoW/GNSS counts, fastest estimated subsidence (Sen), county anomaly diverging bars
+- Well catalog: county/zone/status/keyword filters; depth, wellhead elevation, annual mean/max/min, historical mean, anomaly with outlier flags, observation years
+- Realtime levels: 782 IoW stations, 1-hour freshness, county station counts and median levels
+- County change: county/zone anomaly medians and quartiles, well counts, median depth
+- Land subsidence: 38 GNSS stations with monthly hydrographs, OLS/Sen/recent-3y slopes, Mann-Kendall p-values, jump flags; contour-file catalog with kind/region filters and KML/SHP downloads
+- Trend test: user CSV series (grouped) with hydrograph, mean/max/min, Mann-Kendall (two-sided, tie-corrected), Theil-Sen and OLS slopes; ROC years converted; personal columns dropped on import
+- CSV download: wells, county summary, realtime, GNSS trends, contour catalog (UTF-8 BOM with source note rows)
+- Sources page: integration status, upstream row counts, non-integration reasons
+
+## Language switching
+
+The header **繁中 / EN** button switches Traditional Chinese/English instantly: UI strings, charts, tables, placeholders and dynamic summaries are bilingual, and the preference is stored in localStorage (`taiwan-groundwater-lang`). County/zone names have English labels (option values stay Chinese); town, well and station names are proper nouns and remain in Chinese in the English UI (proper-noun allowlist).
+
+## REST API
+
+```text
+GET  /api/health
+GET  /api/sources                                            # sources and integration status
+GET  /api/wells?county=&zone=&status=active|disused|all&q=&limit=200
+GET  /api/wells/summary?group=county|zone                    # median anomaly aggregates
+GET  /api/realtime?county=&q=&limit=200                      # IoW realtime groundwater
+GET  /api/subsidence                                         # GNSS trends + contour catalog
+GET  /api/export.csv?dataset=wells|county-summary|realtime|gnss|contours
+POST /api/import  {"csv":"year,well,level_m\n2015,A,12.4\n2016,A,12.1\n"}
+```
+
+Example: [`examples/python.py`](examples/python.py) (Python standard library).
+
+## Build and run
+
+Requirements: Rust toolchain and system `curl` (upstream fetches run through a curl subprocess, no extra HTTP dependency).
+
+```bash
+cargo build --release
+./target/release/taiwan-groundwater
+# open http://127.0.0.1:8908 (PORT env var overrides; binds 127.0.0.1:8908 by default)
+cargo test
+```
+
+## systemd socket activation (idle auto-stop)
+
+The program supports systemd socket activation with no extra dependency:
+`taiwan-groundwater.socket` listens on `127.0.0.1:8908` and wakes
+`taiwan-groundwater.service` on the first connection (systemd passes the
+listening socket as fd 3; the program detects `LISTEN_FDS`). After
+`IDLE_TIMEOUT_SECS` idle seconds (600 in the unit, 0 disables) the program
+exits 0 (`Restart=on-failure` does not restart it); the socket stays and
+the next connection wakes it again. Running the binary directly (no
+`LISTEN_FDS`) binds normally.
+
+Unit examples are in [`systemd/`](systemd/):
+
+```bash
+cp systemd/taiwan-groundwater.service systemd/taiwan-groundwater.socket ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user disable --now taiwan-groundwater.service   # do not enable the service
+systemctl --user enable --now taiwan-groundwater.socket     # enable only the socket
+curl http://127.0.0.1:8908/                   # first connection wakes it
+```
+
+## Memory allocator
+
+The global allocator is [mimalloc](https://github.com/microsoft/mimalloc) (feature `mimalloc`, on by default); build with `cargo build --release --no-default-features` for the system allocator. For small services, `MIMALLOC_ARENA_EAGER_COMMIT=0` and `MIMALLOC_PURGE_DELAY=0` reduce idle RSS (already set in the systemd unit).
+
+## Taiwan Water Open Series
+
+| Port | Project | Description |
+|---|---|---|
+| 8888 | [taoyuan-impact](https://github.com/thorughbred78ai-svg/taoyuan-impact) | Taoyuan disaster impact assessment |
+| 8899 | [storm-sewer-analyzer](https://github.com/thorughbred78ai-svg/storm-sewer-analyzer) | Storm-sewer analysis |
+| 8900 | [river-smart-platform](https://github.com/thorughbred78ai-svg/river-smart-platform) | River smart platform |
+| 8901 | [taiwan-water-data](https://github.com/thorughbred78ai-svg/taiwan-water-data) | Taiwan realtime water data API SDK |
+| 8902 | [taiwan-idf](https://github.com/thorughbred78ai-svg/taiwan-idf) | Taiwan rainfall frequency / IDF tool |
+| 8903 | [taiwan-water-quality](https://github.com/thorughbred78ai-svg/taiwan-water-quality) | Taiwan water-quality RPI/CTSI calculator |
+| 8904 | [taiwan-1d-hydraulics](https://github.com/thorughbred78ai-svg/taiwan-1d-hydraulics) | Taiwan 1D hydraulics checker |
+| 8905 | [taiwan-outflow-check](https://github.com/thorughbred78ai-svg/taiwan-outflow-check) | Taiwan development outflow checker |
+| 8906 | [taiwan-water-use](https://github.com/thorughbred78ai-svg/taiwan-water-use) | Taiwan water rights & water use statistics |
+| 8907 | [taiwan-flood-impact](https://github.com/thorughbred78ai-svg/taiwan-flood-impact) | Taiwan flood impact assessment engine |
+| 8908 | **taiwan-groundwater (this project)** | Taiwan groundwater & land-subsidence analysis |
+
+## Limitations
+
+- Annual statistics hold only the latest year and historical statistics are per-well summaries; there is no yearly level series, and the anomaly is a difference of the two, not a long-term trend test
+- A few profile rows have county/address mismatches; some historical extremes carry sentinel values (−99.99 etc., excluded); no layer-code table is published in the metadata
+- IoW realtime stations have no public join key to profile well IDs; no per-well pairing
+- GNSS trends are tool estimates, not official rates; jump stations (>15 cm monthly jump) slopes are indicative only
+- Contours are a file catalog; rate/subsidence values inside the KML/SHP files are not parsed by this tool
+- Data copyright belongs to the providing agencies; for statistical reference only, administrative decisions must follow the latest official announcements and professional judgment

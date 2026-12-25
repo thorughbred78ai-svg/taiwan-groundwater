@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Taiwan Groundwater &amp; Land-Subsidence Analysis</title>
+<style>
+:root{--bg:#f4f8fa;--card:#fff;--ink:#16303c;--mut:#5b7280;--acc:#0e7c9c;--line:#d7e4ea;
+--down:#c0392b;--up:#2e9e5b;--warn:#e07b24}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink)}
+header{background:linear-gradient(120deg,#0b4f68,#0e7c9c);color:#fff;padding:22px 20px}
+header h1{margin:0 0 6px;font-size:26px}header p{margin:0;opacity:.92;max-width:980px;line-height:1.55}
+.wrap{max-width:1140px;margin:0 auto;padding:18px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+button,select,input{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;
+padding:9px 13px;cursor:pointer;font-size:15px}
+button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.go{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.stat{background:#eef6f9;border:1px solid var(--line);border-radius:12px;padding:14px}
+.stat .v{font-size:24px;font-weight:700;margin:4px 0}
+.stat .k,.src,small{color:var(--mut);font-size:13px;line-height:1.6}
+h2{margin:0 0 12px;font-size:20px}h3{margin:18px 0 8px;font-size:16px}
+.hide{display:none}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
+label{font-size:14px;color:var(--mut)}
+textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;font-size:14px;
+font-family:ui-monospace,monospace;min-height:140px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+.tbl{overflow-x:auto;max-height:560px;overflow-y:auto}
+th,td{border:1px solid var(--line);padding:7px 9px;text-align:right;white-space:nowrap}
+th{background:#eaf3f7;position:sticky;top:0}td:first-child,th:first-child{text-align:left}
+td.l{text-align:left;white-space:normal;min-width:260px}
+.bar-row{display:grid;grid-template-columns:120px 1fr 190px;gap:10px;align-items:center;margin:7px 0;font-size:14px}
+.track{position:relative;height:18px;border-radius:6px;background:#e7eff3;overflow:hidden}
+.fill{position:absolute;top:0;height:100%}
+.zero{position:absolute;top:0;height:100%;width:1px;background:#8aa5b1}
+.warn{background:#fff7e8;border:1px solid #ecd9ae;border-radius:10px;padding:10px 14px;font-size:14px;line-height:1.6}
+.down{color:var(--down);font-weight:600}.up{color:var(--up);font-weight:600}
+a{color:var(--acc)}
+@media(max-width:640px){.bar-row{grid-template-columns:88px 1fr 130px}.stat .v{font-size:22px}}
+</style></head><body>
+<header><h1 data-i18n="title"></h1><p data-i18n="subtitle"></p></header>
+<div class="wrap">
+<div class="bar" id="tabs">
+ <button data-tab="overview" class="on" data-i18n="tabOverview"></button>
+ <button data-tab="wells" data-i18n="tabWells"></button>
+ <button data-tab="realtime" data-i18n="tabRealtime"></button>
+ <button data-tab="county" data-i18n="tabCounty"></button>
+ <button data-tab="subsidence" data-i18n="tabSubsidence"></button>
+ <button data-tab="import" data-i18n="tabImport"></button>
+ <button data-tab="sources" data-i18n="tabSources"></button>
+ <span style="flex:1"></span>
+ <button id="langBtn">English</button>
+</div>
+
+<section class="card" id="sec-overview">
+ <h2 data-i18n="overviewH"></h2>
+ <div class="grid" id="ov-stats"></div>
+ <p class="warn" data-i18n="scopeWarn"></p>
+ <h3 data-i18n="ovCountyH"></h3>
+ <div id="ov-county"></div>
+ <h3 data-i18n="ovCrossH"></h3>
+ <p class="src" data-i18n="ovCross"></p>
+ <p class="src" id="ov-src"></p>
+</section>
+
+<section class="card hide" id="sec-wells">
+ <h2 data-i18n="wellsH"></h2>
+ <div class="row">
+  <label><span data-i18n="county"></span> <select id="w-county"><option value="" data-i18n="all"></option></select></label>
+  <label><span data-i18n="zone"></span> <select id="w-zone"><option value="" data-i18n="all"></option></select></label>
+  <label><span data-i18n="status"></span>
+   <select id="w-status">
+    <option value="all" data-i18n="all"></option>
+    <option value="active" data-i18n="active"></option>
+    <option value="disused" data-i18n="disused"></option>
+   </select></label>
+  <input id="w-q" data-i18n-ph="searchPh" size="16">
+  <button class="go" id="w-go" data-i18n="search"></button>
+  <a href="/api/export.csv?dataset=wells" data-i18n="downloadCsv"></a>
+ </div>
+ <p class="src" id="w-meta"></p>
+ <div class="tbl" id="w-table"></div>
+ <p class="src" data-i18n="wellsNote"></p>
+</section>
+
+<section class="card hide" id="sec-realtime">
+ <h2 data-i18n="realtimeH"></h2>
+ <div class="row">
+  <label><span data-i18n="county"></span> <select id="r-county"><option value="" data-i18n="all"></option></select></label>
+  <input id="r-q" data-i18n-ph="searchPh" size="16">
+  <button class="go" id="r-go" data-i18n="search"></button>
+  <a href="/api/export.csv?dataset=realtime" data-i18n="downloadCsv"></a>
+ </div>
+ <p class="src" id="r-meta"></p>
+ <h3 data-i18n="rCountyH"></h3>
+ <div id="r-county-chart"></div>
+ <div class="tbl" id="r-table" style="margin-top:14px"></div>
+</section>
+
+<section class="card hide" id="sec-county">
+ <h2 data-i18n="countyH"></h2>
+ <div class="row">
+  <label><span data-i18n="groupBy"></span>
+   <select id="c-group">
+    <option value="county" data-i18n="gCounty"></option>
+    <option value="zone" data-i18n="gZone"></option>
+   </select></label>
+  <a href="/api/export.csv?dataset=county-summary" data-i18n="downloadCsv"></a>
+ </div>
+ <p class="src" id="c-note"></p>
+ <div id="c-chart"></div>
+ <div class="tbl" id="c-table" style="margin-top:14px"></div>
+</section>
+
+<section class="card hide" id="sec-subsidence">
+ <h2 data-i18n="subsidenceH"></h2>
+ <p class="warn" data-i18n="subsidenceWarn"></p>
+ <h3 data-i18n="gnssH"></h3>
+ <p class="src" id="g-meta"></p>
+ <div class="row">
+  <label><span data-i18n="station"></span> <select id="g-station"></select></label>
+  <a href="/api/export.csv?dataset=gnss" data-i18n="downloadCsv"></a>
+ </div>
+ <div id="g-chart"></div>
+ <div class="tbl" id="g-table" style="margin-top:14px"></div>
+ <h3 data-i18n="contourH"></h3>
+ <div class="row">
+  <label><span data-i18n="kind"></span>
+   <select id="ct-kind">
+    <option value="" data-i18n="all"></option>
+    <option value="cumulative" data-i18n="kindCum"></option>
+    <option value="rate" data-i18n="kindRate"></option>
+   </select></label>
+  <label><span data-i18n="region"></span> <select id="ct-region"><option value="" data-i18n="all"></option></select></label>
+  <a href="/api/export.csv?dataset=contours" data-i18n="downloadCsv"></a>
+ </div>
+ <p class="src" id="ct-meta"></p>
+ <div class="tbl" id="ct-table"></div>
+</section>
+
+<section class="card hide" id="sec-import">
+ <h2 data-i18n="importH"></h2>
+ <p class="src" data-i18n="importNote"></p>
+ <textarea id="i-csv" spellcheck="false" data-i18n-ph="importPh"></textarea>
+ <div class="row">
+  <button class="go" id="i-go" data-i18n="analyze"></button>
+  <button id="i-sample" data-i18n="sample"></button>
+  <button id="i-clear" data-i18n="clear"></button>
+  <label style="cursor:pointer"><span data-i18n="upload"></span>
+   <input id="i-file" type="file" accept=".csv,text/csv" style="width:auto"></label>
+ </div>
+ <div id="i-chart" style="margin-top:14px"></div>
+ <div id="i-out" style="margin-top:14px"></div>
+</section>
+
+<section class="card hide" id="sec-sources">
+ <h2 data-i18n="sourcesH"></h2>
+ <p class="src" data-i18n="sourcesNote"></p>
+ <div class="tbl" id="s-table"></div>
+</section>
+
+<p class="src" data-i18n="footer"></p>
+</div>
+<script>
+const I={
+zh:{title:"台灣地下水與地層下陷分析",subtitle:"地下水觀測井目錄與年度/歷年水位統計、IoW 即時地下水位、縣市水位距平，以及地層下陷 GNSS 趨勢與等值線圖檔目錄。資料來自經濟部水利署開放資料（免金鑰，2026-12-25 實測）；下陷趨勢為本工具估計，非官方速率，不假造即時沉陷量。",
+tabOverview:"總覽",tabWells:"觀測井目錄",tabRealtime:"即時水位",tabCounty:"縣市變化",tabSubsidence:"地層下陷",tabImport:"趨勢檢定",tabSources:"資料來源",
+overviewH:"總覽",wellsH:"地下水觀測井目錄（井況 + 年度/歷年統計）",realtimeH:"IoW 即時地下水位",countyH:"縣市/地下水區水位變化（距平）",subsidenceH:"地層下陷監測",importH:"水位序列趨勢檢定（CSV 匯入）",sourcesH:"資料來源與串接狀態",
+scopeWarn:"判讀提醒：年度統計上游僅含最新一年（每年覆寫）、歷年統計為每井一列彙總，皆非逐年序列；本頁「距平」= 最新年度年平均水位 − 歷年年平均日水位。逐年歷線與趨勢檢定請用「趨勢檢定」匯入序列（或 GNSS 月平均序列）。水位為平均海水面基準高程（公尺），不同井地勢不同，跨井直接比較高程無意義，請看距平與趨勢。",
+ovCountyH:"縣市別水位距平（中位數，公尺）",ovCrossH:"與用水量對照",
+ovCross:"地下水抽水量對照：農業/工業/生活用水與水權登記量見系列成員 taiwan-water-use（http://127.0.0.1:8906）；本工具不硬串抽水量，建議以縣市距平與該工具縣市用水量並列判讀。",
+county:"縣市",zone:"地下水區",status:"井況",all:"全部",active:"未廢站",disused:"已廢站",search:"查詢",searchPh:"井名/井號/鄉鎮關鍵字",
+downloadCsv:"下載 CSV",groupBy:"彙總方式",gCounty:"縣市",gZone:"地下水區",station:"測站",kind:"類別",kindCum:"累積下陷量等值線",kindRate:"平均下陷速率等值線",region:"地區",
+wellsNote:"井況個別列縣市與地址可能不一致（上游資料品質），判讀請留意；|距平|>5 m 標示為異常值。分層代碼為上游原始代碼（C/U 等），代碼表未公開於資料集詮釋資料。",
+gnssH:"GNSS 固定站高程趨勢（月平均）",contourH:"下陷等值線圖檔目錄（KML/SHP）",
+subsidenceWarn:"誠實邊界：GNSS 趨勢為本工具以月平均高程做線性迴歸/Mann-Kendall 之估計，非水利署官方下陷速率；季節性（枯豐水期）與基準站效應會影響估計；個別站月平均高程有 >15 cm 跳階（疑設備/基準變更，實測多站），已於表內標示，排序採抗跳階的 Sen 斜率。等值線為水準檢測/InSAR 等大範圍測量成果圖檔，期間為測量年份，非即時沉陷速率；地質調查及礦業管理署 InSAR 成果未找到機器可讀公開資料集，未串接。",
+importNote:"CSV 首列為標題，支援欄位：year/date/年份/日期（民國年自動換算）、level/value/水位/高程，選填 well/station/county/井號/縣市分組。輸出每組歷線、年平均/最高/最低、Mann-Kendall 檢定、Theil-Sen 與迴歸斜率。個資欄位（姓名、權利人、身分證、電話、地址、email 等）匯入時即捨棄，不儲存、不回傳其值。最多 2 MB／50,000 列。",
+importPh:"year,well,level_m\n2015,範例井,12.4\n2016,範例井,12.1\n…",analyze:"趨勢檢定",sample:"範例資料",clear:"清除",upload:"上傳 CSV",
+sourcesNote:"2026-12-25 實測：免金鑰可得且品質足夠者才串接；未串接者明標原因，不假造資料。",
+footer:"創作者：HHHuang｜MIT 授權｜台灣水資源開放系列 #7｜資料著作權歸原提供機關；本工具僅供統計查詢參考，行政決策請以主管機關最新公告為準並經專業判斷。",
+profileWells:"觀測井（井況）",activeWells:"未廢站",annualWells:"年度統計井數",realtimeStations:"IoW 即時站",fresh:"1 小時內更新",gnssStations:"GNSS 下陷測站",fastest:"最快下陷估計（Sen）",annualYear:"年度統計年",
+wellId:"井號",wellName:"井名",town:"鄉鎮市區",layer:"分層代碼",depth:"井深(m)",wellElev:"井頂高(m)",annualAvg:"年平均水位(m)",annualMax:"年最高日(m)",annualMin:"年最低日(m)",histAvg:"歷年年平均(m)",anomaly:"距平(m)",obsYears:"觀測年數",outlier:"異常值",jumpFlag:"跳階疑慮",
+level:"水位(m)",timestamp:"測值時間",stations:"站數",medianLevel:"水位中位數(m)",wells:"井數",withAnnual:"有年度統計",medianAnomaly:"距平中位數(m)",anomalyN:"距平井數",medianDepth:"井深中位數(m)",
+period:"期間",dailyObs:"每日觀測筆數",totalChange:"總變化(cm)",slopeCm:"迴歸斜率(cm/年)",senCm:"Sen 斜率(cm/年)",recentCm:"近3年斜率(cm/年)",verdict:"趨勢判定",
+increasing:"上升",decreasing:"下降","no-significant-trend":"無顯著趨勢","insufficient-data":"資料不足",
+format:"格式",updated:"更新日期",file:"圖檔",download:"下載",source:"來源",recordsCol:"上游筆數",note:"說明",ok:"已串接",error:"錯誤",notIntegrated:"未串接",
+loading:"載入中…",loadFail:"載入失敗：",total:"共",returned:"顯示",rowsUsed:"使用列數",rowsSkipped:"略過列數",dropped:"已捨棄個資欄位",
+group:"分組",n:"筆數",mean:"平均",min:"最低",max:"最高",olsSlope:"迴歸斜率/年",senSlope:"Sen 斜率/年",mkP:"MK p 值",
+emptyCsv:"請先貼上或上傳 CSV 資料。",confirmClear:"確定要清除輸入與結果嗎？",heightM:"高程(m)",levelM:"水位(m)",month:"年月"},
+en:{title:"Taiwan Groundwater & Land-Subsidence Analysis",subtitle:"Groundwater observation-well catalog with annual/historical level statistics, IoW realtime levels, county level anomalies, and land-subsidence GNSS trends plus contour-map catalog. Data: WRA open data (no key, verified live 2026-12-25). Subsidence trends are this tool's estimates, not official rates; no realtime subsidence is fabricated.",
+tabOverview:"Overview",tabWells:"Well catalog",tabRealtime:"Realtime levels",tabCounty:"County change",tabSubsidence:"Land subsidence",tabImport:"Trend test",tabSources:"Sources",
+overviewH:"Overview",wellsH:"Groundwater observation wells (profile + annual/historical statistics)",realtimeH:"IoW realtime groundwater level",countyH:"County / groundwater-zone level change (anomaly)",subsidenceH:"Land-subsidence monitoring",importH:"Level-series trend test (CSV import)",sourcesH:"Data sources and integration status",
+scopeWarn:"Reading guide: the upstream annual dataset holds only the latest year (overwritten yearly) and the historical dataset is one summary row per well; neither is a yearly series. Anomaly here = latest-year annual mean level minus the historical annual-mean daily level. For hydrographs and trend tests, import a series under Trend test (or use the GNSS monthly series). Levels are elevations vs mean sea level (m); comparing absolute elevations across wells is meaningless - use anomalies and trends.",
+ovCountyH:"County level anomaly (median, m)",ovCrossH:"Cross-check with water use",
+ovCross:"Pumping cross-check: agriculture/industry/domestic use and registered water rights are in the series member taiwan-water-use (http://127.0.0.1:8906). This tool does not hard-wire pumping volumes; read county anomalies alongside that tool's county water use.",
+county:"County",zone:"Groundwater zone",status:"Status",all:"All",active:"Active",disused:"Decommissioned",search:"Search",searchPh:"Well name / ID / town keyword",
+downloadCsv:"Download CSV",groupBy:"Group by",gCounty:"County",gZone:"Groundwater zone",station:"Station",kind:"Kind",kindCum:"Cumulative-subsidence contours",kindRate:"Mean-rate contours",region:"Region",
+wellsNote:"A few profile rows have county/address mismatches (upstream data quality); read with care. |Anomaly| > 5 m is flagged as an outlier. Layer codes are raw upstream codes (C/U etc.); no code table is published in the dataset metadata.",
+gnssH:"GNSS fixed-station height trends (monthly means)",contourH:"Subsidence contour-map file catalog (KML/SHP)",
+subsidenceWarn:"Honest bounds: GNSS trends are this tool's OLS/Mann-Kendall estimates from monthly mean heights, not official WRA subsidence rates; seasonality (dry/wet season) and reference-frame effects influence them; some stations show >15 cm monthly-mean height jumps (suspected equipment/datum changes, verified at several stations), flagged in the table, and ranking uses the jump-robust Sen slope. Contours are levelling/InSAR areal-survey map files whose periods are survey years, not realtime rates. No machine-readable GSMMA InSAR dataset was found, so it is not integrated.",
+importNote:"First row is the header. Columns: year/date (ROC years converted), level/value, optional well/station/county grouping. Output: per-group hydrograph, mean/max/min, Mann-Kendall test, Theil-Sen and OLS slopes. Personal columns (name, holder, national id, phone, address, email, etc.) are dropped on import and never stored or returned. Max 2 MB / 50,000 rows.",
+importPh:"year,well,level_m\n2015,Example well,12.4\n2016,Example well,12.1\n...",analyze:"Run trend test",sample:"Sample data",clear:"Clear",upload:"Upload CSV",
+sourcesNote:"Verified live on 2026-12-25: only key-free sources of sufficient quality are integrated; non-integrated sources are labelled with reasons. Nothing is fabricated.",
+footer:"Creator: HHHuang | MIT License | Taiwan Water Open Series #7 | Data copyright belongs to the providing agencies. For statistical reference only; administrative decisions must follow the latest official announcements and professional judgment.",
+profileWells:"Wells (profile)",activeWells:"Active wells",annualWells:"Wells in annual stats",realtimeStations:"IoW realtime stations",fresh:"updated within 1 h",gnssStations:"GNSS subsidence stations",fastest:"Fastest estimated subsidence (Sen)",annualYear:"Annual-stats year",
+wellId:"Well ID",wellName:"Well name",town:"Town",layer:"Layer code",depth:"Depth (m)",wellElev:"Wellhead elev. (m)",annualAvg:"Annual mean (m)",annualMax:"Annual max daily (m)",annualMin:"Annual min daily (m)",histAvg:"Historical mean (m)",anomaly:"Anomaly (m)",obsYears:"Obs. years",outlier:"outlier",jumpFlag:"jump suspected",
+level:"Level (m)",timestamp:"Timestamp",stations:"Stations",medianLevel:"Median level (m)",wells:"Wells",withAnnual:"With annual stats",medianAnomaly:"Median anomaly (m)",anomalyN:"Anomaly wells",medianDepth:"Median depth (m)",
+period:"Period",dailyObs:"Daily obs.",totalChange:"Total change (cm)",slopeCm:"OLS slope (cm/yr)",senCm:"Sen slope (cm/yr)",recentCm:"Recent-3y slope (cm/yr)",verdict:"Trend verdict",
+increasing:"Increasing",decreasing:"Decreasing","no-significant-trend":"No significant trend","insufficient-data":"Insufficient data",
+format:"Format",updated:"Updated",file:"Map file",download:"Download",source:"Source",recordsCol:"Upstream rows",note:"Note",ok:"Integrated",error:"Error",notIntegrated:"Not integrated",
+loading:"Loading...",loadFail:"Failed to load: ",total:"Total",returned:"shown",rowsUsed:"Rows used",rowsSkipped:"Rows skipped",dropped:"Dropped personal columns",
+group:"Group",n:"n",mean:"Mean",min:"Min",max:"Max",olsSlope:"OLS slope/yr",senSlope:"Sen slope/yr",mkP:"MK p-value",
+emptyCsv:"Please paste or upload CSV data first.",confirmClear:"Clear the input and results?",heightM:"Height (m)",levelM:"Level (m)",month:"Month"}};
+let lang=localStorage.getItem("taiwan-groundwater-lang")||"zh";
+const t=k=>I[lang][k]||k;
+const COUNTY_EN={"臺北市":"Taipei City","新北市":"New Taipei City","桃園市":"Taoyuan City","臺中市":"Taichung City","臺南市":"Tainan City","高雄市":"Kaohsiung City","基隆市":"Keelung City","新竹市":"Hsinchu City","嘉義市":"Chiayi City","新竹縣":"Hsinchu County","苗栗縣":"Miaoli County","彰化縣":"Changhua County","南投縣":"Nantou County","雲林縣":"Yunlin County","嘉義縣":"Chiayi County","屏東縣":"Pingtung County","宜蘭縣":"Yilan County","花蓮縣":"Hualien County","臺東縣":"Taitung County","澎湖縣":"Penghu County","金門縣":"Kinmen County","連江縣":"Lienchiang County"};
+const ZONE_EN={"臺北盆地":"Taipei Basin","桃園中壢臺地":"Taoyuan-Zhongli Terrace","新苗地區":"Hsinchu-Miaoli","臺中地區":"Taichung","濁水溪沖積扇":"Zhuoshui River Alluvial Fan","嘉南平原":"Chianan Plain","屏東平原":"Pingtung Plain","蘭陽平原":"Lanyang Plain","花東縱谷":"Huatung Valley","澎湖地區":"Penghu","金門地區":"Kinmen"};
+const countyLabel=c=>lang==="zh"?c:(COUNTY_EN[c]||c);
+const zoneLabel=z=>lang==="zh"?z:(ZONE_EN[z]||z);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const num=v=>Number(v||0).toLocaleString("en-US");
+const fmt=(v,d=2)=>v===null||v===undefined?"-":Number(v).toFixed(d);
+const state={wellsMeta:null,summary:null,realtime:null,subsidence:null,sources:null,imported:null,wellsRows:null,realtimeRows:null};
+async function getJson(url){const r=await fetch(url);if(!r.ok)throw new Error(url+" HTTP "+r.status);return r.json();}
+
+function divergingRows(rows,labelFn,valueKey,subFn){
+ const vals=rows.map(r=>r[valueKey]).filter(v=>v!==null&&v!==undefined);
+ const max=Math.max(...vals.map(v=>Math.abs(v)),0.1);
+ return rows.map(r=>{
+  const v=r[valueKey];
+  if(v===null||v===undefined)return `<div class="bar-row"><div>${esc(labelFn(r))}</div><div class="track"><div class="zero" style="left:50%"></div></div><div>-</div></div>`;
+  const pct=Math.abs(v)/max*50;
+  const style=v>=0?`left:50%;width:${pct}%;background:var(--up)`:`left:${50-pct}%;width:${pct}%;background:var(--down)`;
+  return `<div class="bar-row"><div>${esc(labelFn(r))}</div><div class="track"><div class="zero" style="left:50%"></div><div class="fill" title="${esc(labelFn(r))}: ${fmt(v,3)} m" style="${style}"></div></div><div class="${v<0?"down":"up"}">${fmt(v,3)} m ${esc(subFn?subFn(r):"")}</div></div>`;
+ }).join("");}
+
+function lineChart(seriesList,yLabel){
+ const W=980,H=320,P={l:64,r:16,t:16,b:36};
+ const xs=seriesList.flatMap(s=>s.points.map(p=>p.x));
+ const ys=seriesList.flatMap(s=>s.points.map(p=>p.y));
+ if(!xs.length)return "";
+ let x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ if(x0===x1){x0-=0.5;x1+=0.5;} if(y0===y1){y0-=0.5;y1+=0.5;}
+ const pad=(y1-y0)*0.08;y0-=pad;y1+=pad;
+ const X=v=>P.l+(v-x0)/(x1-x0)*(W-P.l-P.r);
+ const Y=v=>H-P.b-(v-y0)/(y1-y0)*(H-P.t-P.b);
+ let g="";
+ for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4;g+=`<line x1="${P.l}" x2="${W-P.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#d7e4ea"/><text x="${P.l-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="#5b7280">${v.toFixed(2)}</text>`;}
+ for(let i=0;i<=6;i++){const v=x0+(x1-x0)*i/6;g+=`<text x="${X(v)}" y="${H-12}" text-anchor="middle" font-size="11" fill="#5b7280">${Math.round(v)}</text>`;}
+ const paths=seriesList.map(s=>`<path d="${s.points.map((p,i)=>(i?"L":"M")+X(p.x).toFixed(1)+" "+Y(p.y).toFixed(1)).join(" ")}" fill="none" stroke="${s.color}" stroke-width="2.5"/>`+
+  s.points.filter((_,i)=>i===s.points.length-1).map(p=>`<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="4" fill="${s.color}"><title>${esc(s.label)}: ${p.y}</title></circle>`).join("")).join("");
+ return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="${esc(yLabel)}">${g}${paths}<text x="${P.l}" y="12" font-size="11" fill="#5b7280">${esc(yLabel)}</text></svg>`;}
+
+function renderOverview(){
+ const m=state.wellsMeta,s=state.summary,r=state.realtime,g=state.subsidence;
+ if(!m||!s||!r)return;
+ const stat=(k,v,sub)=>`<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="k">${esc(sub||"")}</div></div>`;
+ let fastest="-",fastestSub="";
+ if(g&&g.gnss.rows.length){const f=g.gnss.rows[0];fastest=fmt(f.sen_slope_cm_per_year,2)+" cm/yr";fastestSub=(lang==="zh"?f.county+" ":"")+f.name+" "+(f.first_month||"")+".."+(f.last_month||"");}
+ document.getElementById("ov-stats").innerHTML=
+  stat(t("profileWells"),num(m.profile_rows),t("activeWells")+" "+num(m.active_wells))+
+  stat(t("annualWells"),num(m.annual_rows),t("annualYear")+" "+(m.annual_year||"-"))+
+  stat(t("realtimeStations"),num(r.total_stations),t("fresh")+" "+num(r.fresh_1h)+" · "+(r.latest_timestamp||""))+
+  stat(t("gnssStations"),g?num(g.gnss.stations):"-",g?num(g.gnss.upstream_rows)+(lang==="zh"?" 筆":" rows"):"")+
+  stat(t("fastest"),fastest,fastestSub);
+ const rows=s.rows.filter(x=>x.median_anomaly_m!==null).slice().sort((a,b)=>a.median_anomaly_m-b.median_anomaly_m);
+ document.getElementById("ov-county").innerHTML=divergingRows(rows,x=>countyLabel(x.name),"median_anomaly_m",x=>"("+x.anomaly_n+")");
+ document.getElementById("ov-src").textContent=(lang==="zh"?m.source_zh:m.source_en)+" | "+(lang==="zh"?r.source_zh:r.source_en);}
+
+function renderWells(){
+ const d=state.wellsRows;if(!d)return;
+ document.getElementById("w-meta").textContent=`${t("total")} ${num(d.total)} · ${t("returned")} ${num(d.returned)} · ${t("annualYear")} ${d.annual_year||"-"} · ${lang==="zh"?d.source_zh:d.source_en}`;
+ document.getElementById("w-table").innerHTML=`<table><tr><th>${t("wellId")}</th><th>${t("wellName")}</th><th>${t("county")}</th><th>${t("town")}</th><th>${t("zone")}</th><th>${t("status")}</th><th>${t("depth")}</th><th>${t("wellElev")}</th><th>${t("annualAvg")}</th><th>${t("annualMax")}</th><th>${t("annualMin")}</th><th>${t("histAvg")}</th><th>${t("anomaly")}</th><th>${t("obsYears")}</th></tr>`+
+  d.wells.map(w=>`<tr><td>${esc(w.well_id)}</td><td>${esc(w.name)}</td><td>${esc(countyLabel(w.county))}</td><td>${esc(w.town)}</td><td>${esc(zoneLabel(w.zone))}</td><td>${w.active?t("active"):t("disused")}</td><td>${fmt(w.depth_m,1)}</td><td>${fmt(w.well_elevation_m,2)}</td><td>${fmt(w.annual_avg_m,2)}</td><td>${fmt(w.annual_max_daily_m,2)}</td><td>${fmt(w.annual_min_daily_m,2)}</td><td>${fmt(w.hist_avg_m,2)}</td><td class="${w.anomaly_m<0?"down":"up"}">${fmt(w.anomaly_m,2)}${w.anomaly_outlier?" ("+t("outlier")+")":""}</td><td>${w.obs_years??"-"}</td></tr>`).join("")+"</table>";}
+
+function renderRealtime(){
+ const d=state.realtimeRows;if(!d)return;
+ document.getElementById("r-meta").textContent=`${t("total")} ${num(d.total)} / ${num(d.total_stations)} · ${t("fresh")} ${num(d.fresh_1h)} · ${d.latest_timestamp||""} · ${lang==="zh"?d.source_zh:d.source_en}`;
+ const rows=d.county_summary.slice().sort((a,b)=>b.stations-a.stations);
+ const max=Math.max(...rows.map(x=>x.stations),1);
+ document.getElementById("r-county-chart").innerHTML=rows.map(x=>
+  `<div class="bar-row"><div>${esc(countyLabel(x.county))}</div><div class="track"><div class="fill" title="${esc(countyLabel(x.county))}: ${x.stations}" style="left:0;width:${x.stations/max*100}%;background:var(--acc)"></div></div><div>${x.stations} · ${t("medianLevel")} ${fmt(x.median_level_m,2)}</div></div>`).join("");
+ document.getElementById("r-table").innerHTML=`<table><tr><th>${t("station")}</th><th>${t("county")}</th><th>${t("town")}</th><th>${t("level")}</th><th>${t("timestamp")}</th><th>${t("fresh")}</th></tr>`+
+  d.stations.map(s=>`<tr><td>${esc(s.name)} (${esc(s.station_id)})</td><td>${esc(countyLabel(s.county))}</td><td>${esc(s.town)}</td><td>${fmt(s.level_m,3)}</td><td>${esc(s.timestamp||"-")}</td><td>${s.fresh_1h?"✓":"-"}</td></tr>`).join("")+"</table>";}
+
+function renderCounty(){
+ const s=state.summary;if(!s)return;
+ const group=document.getElementById("c-group").value;
+ document.getElementById("c-note").textContent=(lang==="zh"?s.note_zh:s.note_en)+" "+t("annualYear")+" "+(s.annual_year||"-");
+ const labelFn=group==="zone"?x=>zoneLabel(x.name):x=>countyLabel(x.name);
+ const rows=s.rows.filter(x=>x.median_anomaly_m!==null).slice().sort((a,b)=>a.median_anomaly_m-b.median_anomaly_m);
+ document.getElementById("c-chart").innerHTML=divergingRows(rows,labelFn,"median_anomaly_m",x=>"("+x.anomaly_n+")");
+ document.getElementById("c-table").innerHTML=`<table><tr><th>${group==="zone"?t("zone"):t("county")}</th><th>${t("wells")}</th><th>${t("active")}</th><th>${t("withAnnual")}</th><th>${t("medianAnomaly")}</th><th>${t("anomalyN")}</th><th>${t("medianDepth")}</th></tr>`+
+  s.rows.map(x=>`<tr><td>${esc(labelFn(x))}</td><td>${x.wells}</td><td>${x.active}</td><td>${x.with_annual}</td><td class="${x.median_anomaly_m<0?"down":"up"}">${fmt(x.median_anomaly_m,3)}</td><td>${x.anomaly_n}</td><td>${fmt(x.median_depth_m,1)}</td></tr>`).join("")+"</table>";}
+
+function renderSubsidence(){
+ const d=state.subsidence;if(!d)return;
+ document.getElementById("g-meta").textContent=(lang==="zh"?d.gnss.source_zh:d.gnss.source_en)+" · "+num(d.gnss.upstream_rows)+" rows";
+ const sel=document.getElementById("g-station");
+ if(!sel.options.length){
+  d.gnss.rows.forEach(s=>{const o=document.createElement("option");o.value=s.station_id;o.dataset.name=s.name;o.dataset.county=s.county;sel.appendChild(o);});
+ }
+ [...sel.options].forEach(o=>{o.textContent=(lang==="zh"?(o.dataset.county+" "):(COUNTY_EN[o.dataset.county]||o.dataset.county)+" ")+o.dataset.name;});
+ const cur=d.gnss.rows.find(s=>s.station_id===sel.value)||d.gnss.rows[0];
+ if(cur){
+  const pts=cur.monthly.map(p=>{const[y,m]=p.month.split("-").map(Number);return{x:y+(m-0.5)/12,y:p.height_m};});
+  document.getElementById("g-chart").innerHTML=lineChart([{label:cur.name,color:"#c0392b",points:pts}],t("heightM")+" · "+cur.name+" "+cur.first_month+".."+cur.last_month);
+ }
+ document.getElementById("g-table").innerHTML=`<table><tr><th>${t("station")}</th><th>${t("county")}</th><th>${t("period")}</th><th>${t("dailyObs")}</th><th>${t("totalChange")}</th><th>${t("slopeCm")}</th><th>${t("senCm")}</th><th>${t("recentCm")}</th><th>${t("mkP")}</th><th>${t("verdict")}</th></tr>`+
+  d.gnss.rows.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(countyLabel(s.county))}</td><td>${esc(s.first_month||"")}..${esc(s.last_month||"")}</td><td>${num(s.daily_obs)}</td><td class="${s.total_change_cm<0?"down":"up"}">${fmt(s.total_change_cm,1)}</td><td class="${s.ols_slope_cm_per_year<0?"down":"up"}">${fmt(s.ols_slope_cm_per_year,2)}</td><td>${fmt(s.sen_slope_cm_per_year,2)}</td><td>${fmt(s.recent3y_slope_cm_per_year,2)}</td><td>${fmt(s.mk_p,4)}</td><td>${esc(t(s.verdict))}${s.jump_suspected?" ("+t("jumpFlag")+" "+fmt(s.max_monthly_jump_cm,0)+" cm @ "+esc(s.jump_month||"")+")":""}</td></tr>`).join("")+"</table>";
+ renderContours();}
+
+function renderContours(){
+ const d=state.subsidence;if(!d)return;
+ const kind=document.getElementById("ct-kind").value;
+ const region=document.getElementById("ct-region").value;
+ const rsel=document.getElementById("ct-region");
+ if(rsel.options.length<=1){
+  [...new Set(d.contours.rows.map(x=>x.region_zh).filter(Boolean))].sort().forEach(r=>{
+   const o=document.createElement("option");o.value=r;o.dataset.en=(d.contours.rows.find(x=>x.region_zh===r)||{}).region_en||r;rsel.appendChild(o);});
+ }
+ [...rsel.options].forEach(o=>{if(o.value)o.textContent=lang==="zh"?o.value:(o.dataset.en||o.value);});
+ const rows=d.contours.rows.filter(x=>(!kind||x.kind===kind)&&(!region||x.region_zh===region));
+ document.getElementById("ct-meta").textContent=`${t("total")} ${num(rows.length)} / ${num(d.contours.files)} · ${lang==="zh"?d.contours.source_zh:d.contours.source_en}`;
+ document.getElementById("ct-table").innerHTML=`<table><tr><th>${t("kind")}</th><th>${t("region")}</th><th>${t("period")}</th><th>${t("format")}</th><th>${t("updated")}</th><th>${t("file")}</th></tr>`+
+  rows.map(x=>`<tr><td>${esc(t(x.kind==="rate"?"kindRate":"kindCum"))}</td><td>${esc(lang==="zh"?x.region_zh:(x.region_en||x.region_zh))}</td><td>${esc(x.period||"-")}</td><td>${esc(x.format)}</td><td>${esc(x.updated)}</td><td class="l">${lang==="zh"?esc(x.description_zh)+" ":""}<a href="${esc(x.url)}" target="_blank" rel="noopener">${t("download")}</a></td></tr>`).join("")+"</table>";}
+
+function renderSources(){
+ const s=state.sources;if(!s)return;
+ const st=v=>v==="ok"?t("ok"):v==="not-integrated"?t("notIntegrated"):t("error");
+ document.getElementById("s-table").innerHTML=`<table><tr><th>${t("source")}</th><th>${t("status")}</th><th>${t("recordsCol")}</th><th>${t("note")}</th></tr>`+
+  s.sources.map(x=>`<tr><td>${x.data_gov_tw?`<a href="${esc(x.data_gov_tw)}" target="_blank" rel="noopener">${esc(lang==="zh"?x.name_zh:x.name_en)}</a>`:esc(lang==="zh"?x.name_zh:x.name_en)}</td><td>${esc(st(x.status))}</td><td>${x.records?num(x.records):"-"}</td><td class="l">${esc(lang==="zh"?x.note_zh:x.note_en)}${x.error?" ("+esc(x.error)+")":""}</td></tr>`).join("")+"</table>";}
+
+function renderImport(){
+ const o=state.imported;if(!o)return;
+ const colors=["#0e7c9c","#c0392b","#2e9e5b","#e07b24","#5b6ee1","#7fb3c8"];
+ document.getElementById("i-chart").innerHTML=lineChart(o.groups.map((g,i)=>({
+  label:g.group,color:colors[i%colors.length],
+  points:g.points.map(p=>({x:p.t,y:p.value}))})),t("levelM"));
+ document.getElementById("i-out").innerHTML=
+  `<p class="src">${t("rowsUsed")} ${o.rows_used} · ${t("rowsSkipped")} ${o.rows_skipped}`+
+  (o.dropped_personal_columns.length?` · ${t("dropped")}: ${esc(o.dropped_personal_columns.join(", "))}`:"")+`</p>`+
+  `<div class="tbl"><table><tr><th>${t("group")}</th><th>${t("period")}</th><th>${t("n")}</th><th>${t("mean")}</th><th>${t("min")}</th><th>${t("max")}</th><th>${t("olsSlope")}</th><th>${t("senSlope")}</th><th>${t("mkP")}</th><th>${t("verdict")}</th></tr>`+
+  o.groups.map(g=>`<tr><td>${esc(g.group)}</td><td>${esc(g.first_time||"")}..${esc(g.last_time||"")}</td><td>${g.n}</td><td>${fmt(g.mean,3)}</td><td>${fmt(g.min,3)}</td><td>${fmt(g.max,3)}</td><td class="${g.ols_slope_per_year<0?"down":"up"}">${fmt(g.ols_slope_per_year,4)}</td><td>${fmt(g.sen_slope_per_year,4)}</td><td>${fmt(g.mk_p,4)}</td><td>${esc(t(g.verdict))}</td></tr>`).join("")+"</table></div>"+
+  `<p class="src">${esc(lang==="zh"?o.note_zh:o.note_en)}</p>`;}
+
+function applyI18n(root){
+ (root||document).querySelectorAll("[data-i18n]").forEach(el=>{el.textContent=t(el.dataset.i18n);});
+ (root||document).querySelectorAll("[data-i18n-ph]").forEach(el=>{el.placeholder=t(el.dataset.i18nPh);});
+ (root||document).querySelectorAll("[data-i18n-title]").forEach(el=>{el.title=t(el.dataset.i18nTitle);});}
+// Translate dynamically added nodes (options, placeholders, tooltips).
+new MutationObserver(muts=>{
+ for(const m of muts)for(const node of m.addedNodes){
+  if(node.nodeType!==1)continue;
+  if(node.dataset&&node.dataset.i18n)node.textContent=t(node.dataset.i18n);
+  if(node.dataset&&node.dataset.i18nPh)node.placeholder=t(node.dataset.i18nPh);
+  if(node.dataset&&node.dataset.i18nTitle)node.title=t(node.dataset.i18nTitle);
+  if(node.querySelectorAll)applyI18n(node);
+ }}).observe(document.body,{childList:true,subtree:true});
+
+function refreshOptionLabels(){
+ document.querySelectorAll("#w-county option,#r-county option").forEach(o=>{if(o.value)o.textContent=countyLabel(o.value);});
+ document.querySelectorAll("#w-zone option").forEach(o=>{if(o.value)o.textContent=zoneLabel(o.value);});}
+
+function applyLang(){
+ document.documentElement.lang=lang==="zh"?"zh-Hant":"en";
+ document.title=t("title");
+ applyI18n(document);
+ document.getElementById("langBtn").textContent=lang==="zh"?"English":"繁體中文";
+ localStorage.setItem("taiwan-groundwater-lang",lang);
+ refreshOptionLabels();
+ renderOverview();renderWells();renderRealtime();renderCounty();renderSubsidence();renderSources();renderImport();}
+
+async function loadWells(){
+ const qs=new URLSearchParams({limit:"200"});
+ const c=document.getElementById("w-county").value,z=document.getElementById("w-zone").value,
+       st=document.getElementById("w-status").value,q=document.getElementById("w-q").value.trim();
+ if(c)qs.set("county",c);if(z)qs.set("zone",z);if(st!=="all")qs.set("status",st);if(q)qs.set("q",q);
+ state.wellsRows=await getJson("/api/wells?"+qs);
+ const csel=document.getElementById("w-county"),zsel=document.getElementById("w-zone");
+ if(csel.options.length<=1)state.wellsRows.counties.forEach(cn=>{const o=document.createElement("option");o.value=cn;o.textContent=cn;csel.appendChild(o);});
+ if(zsel.options.length<=1)state.wellsRows.zones.forEach(zn=>{const o=document.createElement("option");o.value=zn;o.textContent=zn;zsel.appendChild(o);});
+ refreshOptionLabels();renderWells();}
+
+async function loadRealtime(){
+ const qs=new URLSearchParams({limit:"200"});
+ const c=document.getElementById("r-county").value,q=document.getElementById("r-q").value.trim();
+ if(c)qs.set("county",c);if(q)qs.set("q",q);
+ state.realtimeRows=await getJson("/api/realtime?"+qs);
+ const csel=document.getElementById("r-county");
+ if(csel.options.length<=1)state.realtimeRows.counties.forEach(cn=>{const o=document.createElement("option");o.value=cn;o.textContent=cn;csel.appendChild(o);});
+ refreshOptionLabels();renderRealtime();}
+
+async function loadSummary(){
+ const g=document.getElementById("c-group").value;
+ state.summary=await getJson("/api/wells/summary?group="+g);
+ renderCounty();renderOverview();}
+
+document.getElementById("tabs").addEventListener("click",e=>{
+ const b=e.target.closest("[data-tab]");if(!b)return;
+ document.querySelectorAll("#tabs [data-tab]").forEach(x=>x.classList.toggle("on",x===b));
+ ["overview","wells","realtime","county","subsidence","import","sources"].forEach(k=>
+  document.getElementById("sec-"+k).classList.toggle("hide",k!==b.dataset.tab));});
+document.getElementById("langBtn").addEventListener("click",()=>{lang=lang==="zh"?"en":"zh";applyLang();});
+document.getElementById("w-go").addEventListener("click",()=>loadWells().catch(showErr));
+document.getElementById("r-go").addEventListener("click",()=>loadRealtime().catch(showErr));
+document.getElementById("c-group").addEventListener("change",()=>loadSummary().catch(showErr));
+document.getElementById("g-station").addEventListener("change",renderSubsidence);
+document.getElementById("ct-kind").addEventListener("change",renderContours);
+document.getElementById("ct-region").addEventListener("change",renderContours);
+document.getElementById("i-sample").addEventListener("click",()=>{
+ document.getElementById("i-csv").value=
+ "year,well,level_m,holder_name\n2015,SampleWellA,12.40,Sample A\n2016,SampleWellA,12.31,Sample A\n2017,SampleWellA,12.05,Sample A\n2018,SampleWellA,11.98,Sample A\n2019,SampleWellA,11.72,Sample A\n2020,SampleWellA,11.66,Sample A\n2021,SampleWellA,11.30,Sample A\n2022,SampleWellA,11.41,Sample A\n2023,SampleWellA,11.12,Sample A\n2024,SampleWellA,11.02,Sample A\n2025,SampleWellA,10.88,Sample A\n2015,SampleWellB,3.10,Sample B\n2018,SampleWellB,3.25,Sample B\n2021,SampleWellB,3.18,Sample B\n2025,SampleWellB,3.42,Sample B\n";});
+document.getElementById("i-clear").addEventListener("click",()=>{
+ if(!confirm(t("confirmClear")))return;
+ document.getElementById("i-csv").value="";state.imported=null;
+ document.getElementById("i-chart").innerHTML="";document.getElementById("i-out").innerHTML="";});
+document.getElementById("i-file").addEventListener("change",async e=>{
+ const f=e.target.files[0];if(f)document.getElementById("i-csv").value=await f.text();});
+document.getElementById("i-go").addEventListener("click",async()=>{
+ const csv=document.getElementById("i-csv").value;
+ if(!csv.trim()){alert(t("emptyCsv"));return;}
+ try{
+  const r=await fetch("/api/import",{method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({csv})});
+  const data=await r.json();if(!r.ok)throw new Error(data.error||("HTTP "+r.status));
+  state.imported=data;renderImport();
+ }catch(e){showErr(e);}});
+function showErr(e){document.getElementById("ov-src").textContent=t("loadFail")+e.message;console.error(e);}
+
+applyLang();
+(async()=>{try{
+ state.wellsMeta=await getJson("/api/wells?limit=1");
+ state.summary=await getJson("/api/wells/summary?group=county");
+ state.realtime=await getJson("/api/realtime?limit=1");
+ applyLang();
+ await loadWells();await loadRealtime();
+ state.subsidence=await getJson("/api/subsidence");
+ state.sources=await getJson("/api/sources");
+ applyLang();
+}catch(e){showErr(e);}})();
+</script></body></html>
