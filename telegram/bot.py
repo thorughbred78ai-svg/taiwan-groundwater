@@ -28,8 +28,9 @@ PUSH_INTERVAL_SECS = int(os.environ.get("TELEGRAM_PUSH_INTERVAL_SECS", "1800"))
 MAX_MESSAGE = 3900
 PUSH_HEADING = "🔔 地下水即時水位更新（{scope}）"
 
-HELP = '台灣地下水與地層下陷 / Taiwan groundwater & subsidence\n/status - 平台狀態與資料量\n/wells [縣市或關鍵字] - 觀測井（年平均/距平）\n/realtime [縣市或關鍵字] - IoW 即時地下水位\n/summary [縣市] - 縣市距平中位數彙總\n/subscribe [縣市或關鍵字] - 訂閱即時水位更新推播\n/unsubscribe - 取消訂閱\n/subscriptions - 查看訂閱\n/id - 顯示 chat id（設定白名單用）\n也可直接輸入：狀態、觀測井、即時、彙總\n距平判讀有邊界（異常值排除等），以平台說明與官方資料為準。'
-ALIASES = {'狀態': '/status', '觀測井': '/wells', '即時': '/realtime', '彙總': '/summary'}
+HELP = '台灣地下水與地層下陷 / Taiwan groundwater & subsidence\n/status - 平台狀態與資料量\n/wells [縣市或關鍵字] - 觀測井（年平均/距平）\n/realtime [縣市或關鍵字] - IoW 即時地下水位\n/summary [縣市] - 縣市距平中位數彙總\n/control - 地下水管制區（第一/二級）概要與官方連結\n/apply [縣市] - 地下水申請流程與受理機關（22 縣市）\n/subsidence - 地層下陷 GNSS 趨勢前 5 站（工具估算）\n/subscribe [縣市或關鍵字] - 訂閱即時水位更新推播\n/unsubscribe - 取消訂閱\n/subscriptions - 查看訂閱\n/id - 顯示 chat id（設定白名單用）\n也可直接輸入：狀態、觀測井、即時、彙總、管制區、申請、下陷\n距平判讀有邊界（異常值排除等），以平台說明與官方資料為準。'
+ALIASES = {'狀態': '/status', '觀測井': '/wells', '即時': '/realtime', '彙總': '/summary',
+           '管制區': '/control', '申請': '/apply', '下陷': '/subsidence'}
 
 
 def allowed_chat_ids() -> set[str]:
@@ -142,6 +143,44 @@ def handle_command(command: str, arg: str) -> str | None:
         items = [station_item(s) for s in data.get("stations", [])]
         heading = f"💧 即時地下水位{('：' + arg) if arg else ''}（符合 {data.get('total')} 筆）"
         return format_items(items, heading)
+    if command == "/control":
+        data = api_get("/api/control-areas")
+        links = "\n".join(
+            f"・{x.get('name_zh')}：{x.get('url')}"
+            for x in data.get("official_links", []))
+        return clip(
+            "🚧 地下水管制區（GWCONARE）\n"
+            f"第一級：{data.get('level1_features')} 個圖形｜"
+            f"第二級：{data.get('level2_features')} 個圖形\n"
+            f"{data.get('note_zh', '')}\n{links}")
+    if command == "/apply":
+        data = api_get("/api/apply")
+        rows = [c for c in data.get("counties", [])
+                if contains(arg, c.get("county_zh"), c.get("unit_zh"))]
+        items = [{
+            "id": str(c.get("county_zh")),
+            "body": (f"🏛️ {c.get('county_zh')}｜{c.get('authority_zh')}"
+                     f"（{c.get('unit_zh')}）\n電話：{c.get('phone')}\n"
+                     f"地址：{c.get('address_zh')}\n官網：{c.get('website')}"
+                     + (f"\n註：{c.get('note_zh')}" if c.get("note_zh") else "")),
+        } for c in rows]
+        steps = " → ".join(
+            str(x.get("zh", "")).split("：")[0] for x in data.get("process", []))
+        heading = (f"📝 地下水申請（{arg or '22 縣市'}）\n流程：{steps}\n"
+                   f"規費：{data.get('fees', {}).get('zh', '')}")
+        return format_items(items, heading, limit=5 if arg else 3)
+    if command == "/subsidence":
+        data = api_get("/api/subsidence")
+        rows = data.get("gnss", {}).get("rows", [])[:5]
+        items = [{
+            "id": str(r.get("station_id")),
+            "body": (f"📉 {r.get('name')}｜{r.get('county', '')}\n"
+                     f"Sen 斜率估計：{r.get('sen_slope_cm_per_year')} cm/年"
+                     f"（{r.get('first_month')}..{r.get('last_month')}）"
+                     f"{'（跳階疑慮）' if r.get('jump_suspected') else ''}"),
+        } for r in rows]
+        return format_items(
+            items, "📉 地層下陷 GNSS 趨勢（工具估算，非官方速率）", limit=5)
     if command == "/summary":
         data = api_get("/api/wells/summary", {"group": "county"})
         rows = [r for r in data.get("rows", []) if contains(arg, r.get("name"))]

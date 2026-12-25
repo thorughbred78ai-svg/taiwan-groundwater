@@ -20,6 +20,22 @@
 //     58362）：公開者為 KML/SHP 等值線圖檔目錄（累積 100 檔、速率 48 檔，
 //     速率涵蓋 2002-2025 年），非數值表；本工具呈現目錄與下載連結，
 //     註明地區與測量期間，不假造即時沉陷速率。
+// v2.0.0 新增（2026-12-25 實測，免金鑰）：
+//   - GIS 圖台：IoW 井點即時著色（與井況歷年平均以「站名+縣市」唯一
+//     對接才算即時距平；對接不到/過期/無值 = 無法判讀灰色，不顯示安全）。
+//   - 地下水管制區 GWCONARE：水利署 maps.wra.gov.tw ArcGIS MapServer
+//     gwconare（第一級，圖層 23，1 個 MultiPolygon）/gwconare2（第二級，
+//     圖層 24，11 個）免金鑰 GeoJSON query 可用；WMS GetCapabilities
+//     （/arcgis/services/WMS/GIC_WMS/MapServer/WMSServer）200。圖台幾何以
+//     maxAllowableOffset=0.0005 簡化（約 55 m），僅供概覽，管制範圍以
+//     公告地籍地段為準。屬性僅地段名/代碼，無縣市欄位，不假造歸屬。
+//   - GNSS 站座標：同 MapServer LASUBSTA（圖層 19，42 站）以站號後綴
+//     對接 38 站趨勢上圖；下陷速率為本工具估算、非官方速率。
+//   - 申請/核發資訊與 22 縣市受理機關目錄：流程/文件/規費依水利法、
+//     地下水管制辦法、水權登記收費標準與 2025-11-11 水權登記申請作業
+//     指引；受理單位/電話/地址轉錄自水權資訊網申辦受理機關一覽表
+//     （2026-12-25 連結實測），縣市官網逐一 HTTP 驗證（嘉義縣官網 TLS
+//     設定較舊，標準驗證失敗，已標示）。電話撥打前請再確認。
 // 未串接（明標，不假造）：
 //   - 地質調查及礦業管理署 InSAR 成果：公開以報告/PDF 為主，未找到免金鑰
 //     機器可讀資料集。
@@ -66,6 +82,16 @@ const URL_CONTOUR_CUM: &str =
     "https://opendata.wra.gov.tw/api/v2/7e6172b9-b67d-4c71-b2e1-15f42dbd9b53?format=JSON&size=100000";
 const URL_CONTOUR_RATE: &str =
     "https://opendata.wra.gov.tw/api/v2/86e3f3be-71ac-4ac2-aab0-e57f429a4dd0?format=JSON&size=100000";
+// WRA GIS MapServer (maps.wra.gov.tw), no key, verified 2026-12-25.
+// gwconare = Level-1 groundwater control area (layer 23, 1 MultiPolygon),
+// gwconare2 = Level-2 (layer 24, 11 features), LASUBSTA = GNSS stations
+// (layer 19, 42 points). Geometry generalized to ~55 m for map overview;
+// the legally binding extent is the announced cadastral sections.
+const URL_GWCONARE1: &str = "https://maps.wra.gov.tw/arcgis/rest/services/WMS/GIC_WMS/MapServer/23/query?where=1%3D1&outFields=TOWN,SCNAME,LDCODE,SCNO&returnGeometry=true&outSR=4326&maxAllowableOffset=0.0005&geometryPrecision=5&f=geojson";
+const URL_GWCONARE2: &str = "https://maps.wra.gov.tw/arcgis/rest/services/WMS/GIC_WMS/MapServer/24/query?where=1%3D1&outFields=TOWN,SCNAME,LDCODE,SCNO&returnGeometry=true&outSR=4326&maxAllowableOffset=0.0005&geometryPrecision=5&f=geojson";
+const URL_LASUBSTA: &str = "https://maps.wra.gov.tw/arcgis/rest/services/WMS/GIC_WMS/MapServer/19/query?where=1%3D1&outFields=ST_NO,ST_NAME,COUN_NAME,TOWN_NAME,OPERATE&returnGeometry=true&outSR=4326&f=geojson";
+const URL_GIC_WMS: &str =
+    "https://maps.wra.gov.tw/arcgis/services/WMS/GIC_WMS/MapServer/WMSServer";
 
 #[derive(Clone)]
 struct App {
@@ -89,7 +115,7 @@ async fn curl_once(url: &str) -> Result<String, String> {
             "-m",
             "90",
             "-A",
-            "taiwan-groundwater/1.0 (+https://github.com/thorughbred78ai-svg/taiwan-groundwater)",
+            "taiwan-groundwater/2.0 (+https://github.com/thorughbred78ai-svg/taiwan-groundwater)",
             url,
         ])
         .output()
@@ -148,6 +174,22 @@ async fn fetch_json_array(app: &App, url: &str, ttl: u64) -> Result<(Vec<Value>,
                 app.cache.lock().unwrap().remove(url);
                 if attempt == 1 {
                     return Err("upstream response is not a JSON array".to_string());
+                }
+            }
+        }
+    }
+    unreachable!()
+}
+
+async fn fetch_geojson(app: &App, url: &str, ttl: u64) -> Result<(Value, bool), String> {
+    for attempt in 0..2 {
+        let (body, stale, _) = fetch_cached(app, url, ttl).await?;
+        match serde_json::from_str::<Value>(&body) {
+            Ok(v) if v["type"] == json!("FeatureCollection") => return Ok((v, stale)),
+            _ => {
+                app.cache.lock().unwrap().remove(url);
+                if attempt == 1 {
+                    return Err("upstream response is not GeoJSON FeatureCollection".to_string());
                 }
             }
         }
@@ -1010,12 +1052,39 @@ async fn subsidence_api(State(app): State<App>) -> Response {
         Ok(v) => v,
         Err(e) => return err_json(StatusCode::BAD_GATEWAY, &format!("contour upstream fetch failed: {e}")),
     };
+    // Station coordinates for the map (LASUBSTA); failure degrades to
+    // no coordinates instead of failing the whole endpoint.
+    let (coords, lasubsta_n, s3) = load_gnss_coords(&app)
+        .await
+        .unwrap_or_else(|_| (HashMap::new(), 0, true));
+    let mut gnss = gnss;
+    let mut mapped = 0usize;
+    for row in gnss.iter_mut() {
+        let code = gnss_station_code(row["station_id"].as_str().unwrap_or("")).to_string();
+        let jump = row["jump_suspected"] == json!(true);
+        row["map_category"] = json!(classify_subsidence(
+            fnum(&row["sen_slope_cm_per_year"]),
+            jump
+        ));
+        if let Some((lat, lon)) = coords.get(&code) {
+            row["lat"] = json!(round(*lat, 6));
+            row["lon"] = json!(round(*lon, 6));
+            mapped += 1;
+        } else {
+            row["lat"] = Value::Null;
+            row["lon"] = Value::Null;
+        }
+    }
     Json(json!({
         "gnss": {
             "source_zh": "經濟部水利署地層下陷 GNSS 測站監測資訊（data.gov.tw/dataset/36694），每日高程；趨勢為本工具以月平均線性迴歸/Mann-Kendall 估計，非官方下陷速率",
             "source_en": "WRA land-subsidence GNSS station monitoring (data.gov.tw/dataset/36694), daily heights; trends are this tool's monthly-mean OLS/Mann-Kendall estimates, not official subsidence rates",
             "upstream_rows": gnss_rows,
             "stations": gnss.len(),
+            "mapped_stations": mapped,
+            "lasubsta_stations": lasubsta_n,
+            "map_note_zh": "圖台著色依本工具估算之 Sen 斜率（cm/年），非官方下陷速率；跳階疑慮站為無法判讀（灰色），不代表穩定。座標來自水利署 LASUBSTA 圖層以站號對接。",
+            "map_note_en": "Map colouring uses this tool's estimated Sen slope (cm/yr), not official subsidence rates; jump-suspected stations are unknown (grey), not stable. Coordinates come from the WRA LASUBSTA layer matched by station code.",
             "rows": gnss,
         },
         "contours": {
@@ -1024,7 +1093,338 @@ async fn subsidence_api(State(app): State<App>) -> Response {
             "files": contours.len(),
             "rows": contours,
         },
-        "stale": s1 || s2,
+        "stale": s1 || s2 || s3,
+    }))
+    .into_response()
+}
+
+// ---------- v2: GIS map, control areas, application guide, datasets ----------
+
+/// Realtime anomaly category for map colouring. `None` anomaly (no unique
+/// name+county match to a profile well with a historical mean), a stale
+/// reading (>24 h) or a missing value is "unknown" -- explicitly NOT safe.
+fn classify_realtime(anomaly_m: Option<f64>, fresh_24h: bool) -> &'static str {
+    match anomaly_m {
+        Some(a) if fresh_24h && a < -0.5 => "decline",
+        Some(a) if fresh_24h && a < -0.1 => "slight-decline",
+        Some(a) if fresh_24h && a <= 0.1 => "near-normal",
+        Some(_) if fresh_24h => "rise",
+        _ => "unknown",
+    }
+}
+
+/// Subsidence map category from the tool-estimated Sen slope (cm/yr).
+/// Jump-suspected stations are "unknown": their slope is not trustworthy
+/// enough to colour as a rate.
+fn classify_subsidence(sen_cm_per_year: Option<f64>, jump_suspected: bool) -> &'static str {
+    match sen_cm_per_year {
+        Some(v) if !jump_suspected && v < -3.0 => "fast",
+        Some(v) if !jump_suspected && v < -1.0 => "moderate",
+        Some(v) if !jump_suspected && v < 0.0 => "slow",
+        Some(_) if !jump_suspected => "stable-or-rising",
+        _ => "unknown",
+    }
+}
+
+async fn map_wells_api(State(app): State<App>) -> Response {
+    let (stations, s1) = match load_realtime(&app).await {
+        Ok(v) => v,
+        Err(e) => return err_json(StatusCode::BAD_GATEWAY, &format!("IoW upstream fetch failed: {e}")),
+    };
+    let wells = match load_wells(&app).await {
+        Ok(d) => d,
+        Err(e) => return err_json(StatusCode::BAD_GATEWAY, &format!("well upstream fetch failed: {e}")),
+    };
+    // Unique (name, county) -> historical mean. Ambiguous names (several
+    // layers share a name) are dropped so no wrong pairing is claimed.
+    let mut hist: HashMap<(String, String), Option<f64>> = HashMap::new();
+    for w in &wells.wells {
+        let key = (
+            w["name"].as_str().unwrap_or("").trim().to_string(),
+            w["county"].as_str().unwrap_or("").to_string(),
+        );
+        let val = fnum(&w["hist_avg_m"]);
+        match hist.get(&key) {
+            None => {
+                hist.insert(key, val);
+            }
+            Some(_) => {
+                hist.insert(key, None);
+            }
+        }
+    }
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut matched = 0usize;
+    let points: Vec<Value> = stations
+        .iter()
+        .map(|st| {
+            let key = (
+                st["name"].as_str().unwrap_or("").trim().to_string(),
+                st["county"].as_str().unwrap_or("").to_string(),
+            );
+            let hist_avg = hist.get(&key).copied().flatten();
+            let level = fnum(&st["level_m"]);
+            let anomaly = match (level, hist_avg) {
+                (Some(l), Some(h)) if (l - h).abs() <= 5.0 => Some(l - h),
+                _ => None,
+            };
+            if anomaly.is_some() {
+                matched += 1;
+            }
+            let fresh_24h = is_fresh(st["timestamp"].as_str().unwrap_or(""), 24 * 3600);
+            let category = classify_realtime(anomaly, fresh_24h);
+            *counts.entry(category).or_insert(0) += 1;
+            json!({
+                "station_id": st["station_id"], "name": st["name"],
+                "county": st["county"], "town": st["town"],
+                "lat": st["lat"], "lon": st["lon"],
+                "level_m": st["level_m"], "timestamp": st["timestamp"],
+                "fresh_1h": st["fresh_1h"], "fresh_24h": fresh_24h,
+                "hist_avg_m": opt_round(hist_avg, 3),
+                "anomaly_realtime_m": opt_round(anomaly, 3),
+                "category": category,
+            })
+        })
+        .collect();
+    Json(json!({
+        "source_zh": "水利署 IoW 即時地下水位井點 + 觀測井歷年統計（站名+縣市唯一對接）",
+        "source_en": "WRA IoW realtime groundwater stations + historical well statistics (unique name+county match)",
+        "note_zh": "著色依即時距平 = 即時水位 − 該井歷年年平均日水位（站名+縣市唯一對接且 |距平|≤5 m 才計算）。對接不到、測值逾 24 小時或無值者為「無法判讀」（灰色），不代表安全或水位正常。絕對水位高程跨井不可直接比較。",
+        "note_en": "Colouring uses the realtime anomaly = realtime level minus that well's historical annual-mean daily level (only for a unique name+county match with |anomaly| <= 5 m). Unmatched, stale (>24 h) or missing readings are 'unknown' (grey) and do NOT mean safe or normal. Absolute level elevations are not comparable across wells.",
+        "total": points.len(), "matched": matched,
+        "category_counts": counts,
+        "stale": s1 || wells.stale,
+        "points": points,
+    }))
+    .into_response()
+}
+
+async fn load_control_areas(app: &App) -> Result<(Vec<Value>, usize, usize, bool), String> {
+    let (r1, r2) = tokio::join!(
+        fetch_geojson(app, URL_GWCONARE1, TTL_SLOW),
+        fetch_geojson(app, URL_GWCONARE2, TTL_SLOW)
+    );
+    let (g1, s1) = r1?;
+    let (g2, s2) = r2?;
+    let mut features = Vec::new();
+    let mut n1 = 0usize;
+    let mut n2 = 0usize;
+    for (level, g) in [(1u8, &g1), (2u8, &g2)] {
+        for f in g["features"].as_array().cloned().unwrap_or_default() {
+            if level == 1 {
+                n1 += 1;
+            } else {
+                n2 += 1;
+            }
+            let props = &f["properties"];
+            let clean = |k: &str| props[k].as_str().unwrap_or("").trim().to_string();
+            features.push(json!({
+                "type": "Feature",
+                "geometry": f["geometry"],
+                "properties": {
+                    "level": level,
+                    "level_zh": if level == 1 { "第一級管制區" } else { "第二級管制區" },
+                    "level_en": if level == 1 { "Level-1 control area" } else { "Level-2 control area" },
+                    "section_zh": clean("SCNAME"),
+                    "section_code": clean("LDCODE"),
+                    "section_no": clean("SCNO"),
+                    "town_code": clean("TOWN"),
+                },
+            }));
+        }
+    }
+    Ok((features, n1, n2, s1 || s2))
+}
+
+async fn control_areas_api(State(app): State<App>) -> Response {
+    let (features, n1, n2, stale) = match load_control_areas(&app).await {
+        Ok(v) => v,
+        Err(e) => return err_json(StatusCode::BAD_GATEWAY, &format!("GWCONARE upstream fetch failed: {e}")),
+    };
+    Json(json!({
+        "source_zh": "經濟部水利署水利空間資訊服務平台 GWCONARE 地下水管制區（maps.wra.gov.tw ArcGIS MapServer gwconare/gwconare2，免金鑰 GeoJSON，2026-12-25 實測）",
+        "source_en": "WRA GIS platform GWCONARE groundwater control areas (maps.wra.gov.tw ArcGIS MapServer gwconare/gwconare2, key-free GeoJSON, verified 2026-12-25)",
+        "note_zh": "圖台幾何已簡化（約 55 m）僅供概覽；管制範圍依法以公告之地籍地段為準（111 年 1 月 27 日公告變更），是否位於管制區請以公告附表與受理機關認定為準，不得以本圖判定。屬性僅含地段名/代碼，無縣市欄位。",
+        "note_en": "Map geometry is simplified (~55 m) for overview only; the legally binding extent is the announced cadastral sections (announcement revised 2022-01-27). Whether a parcel is inside a control area must be confirmed from the announcement table and the competent authority, not from this map. Attributes carry section name/code only, no county field.",
+        "level1_features": n1, "level2_features": n2,
+        "wms_url": URL_GIC_WMS,
+        "wms_layers_zh": "WMS 圖層 gwconare（第一級）/ gwconare2（第二級），GetCapabilities 2026-12-25 實測 200",
+        "official_links": [
+            {"name_zh": "水利署地下水管制區公告", "name_en": "WRA groundwater control-area announcement", "url": "https://www.wra.gov.tw/cp.aspx?n=45935"},
+            {"name_zh": "水利空間資訊服務平台", "name_en": "WRA GIS information service platform", "url": "https://gic.wra.gov.tw/Gis/"},
+            {"name_zh": "地下水管制辦法（全國法規資料庫）", "name_en": "Groundwater Control Regulations (Laws & Regulations Database)", "url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0110026"},
+        ],
+        "stale": stale,
+        "geojson": {"type": "FeatureCollection", "features": features},
+    }))
+    .into_response()
+}
+
+/// LASUBSTA station coordinates keyed by station code (ST_NO), which is the
+/// suffix of the GNSS monitoring station id (e.g. A130600LSANES -> ANES).
+async fn load_gnss_coords(app: &App) -> Result<(HashMap<String, (f64, f64)>, usize, bool), String> {
+    let (g, stale) = fetch_geojson(app, URL_LASUBSTA, TTL_SLOW).await?;
+    let feats = g["features"].as_array().cloned().unwrap_or_default();
+    let mut map = HashMap::new();
+    for f in &feats {
+        let code = f["properties"]["ST_NO"].as_str().unwrap_or("").trim().to_string();
+        let coords = f["geometry"]["coordinates"].as_array();
+        if let (false, Some(c)) = (code.is_empty(), coords) {
+            if let (Some(lon), Some(lat)) = (c.first().and_then(|v| v.as_f64()), c.get(1).and_then(|v| v.as_f64())) {
+                map.insert(code, (lat, lon));
+            }
+        }
+    }
+    Ok((map, feats.len(), stale))
+}
+
+fn gnss_station_code(station_id: &str) -> &str {
+    station_id.rsplit("LS").next().unwrap_or(station_id)
+}
+
+// 22 county/city water-rights receiving authorities. Unit/phone/address
+// transcribed from the WRA Water Rights Information Network receiving-
+// authority table (verified reachable 2026-12-25); county websites each
+// HTTP-checked the same day (Chiayi County site TLS failed standard
+// verification and is flagged). Confirm phone numbers before calling.
+struct CountyOffice {
+    county_zh: &'static str,
+    county_en: &'static str,
+    authority_zh: &'static str,
+    unit_zh: &'static str,
+    unit_en: &'static str,
+    phone: &'static str,
+    address_zh: &'static str,
+    website: &'static str,
+    note_zh: &'static str,
+    note_en: &'static str,
+}
+
+const COUNTY_OFFICES: &[CountyOffice] = &[
+    CountyOffice { county_zh: "臺北市", county_en: "Taipei City", authority_zh: "臺北市政府", unit_zh: "產業發展局", unit_en: "Department of Economic Development", phone: "02-27208889#1005", address_zh: "臺北市市府路1號", website: "https://www.gov.taipei/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "新北市", county_en: "New Taipei City", authority_zh: "新北市政府", unit_zh: "水利局水利行政科", unit_en: "Water Resources Department, Water Administration Section", phone: "02-29603456#4972、4948、4957", address_zh: "新北市板橋區中山路一段161號30樓", website: "https://www.ntpc.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "桃園市", county_en: "Taoyuan City", authority_zh: "桃園市政府", unit_zh: "水務局水利行政科", unit_en: "Department of Water Resources, Water Administration Section", phone: "03-3033688#3700", address_zh: "桃園市桃園區成功路一段32號6樓", website: "https://www.tycg.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "臺中市", county_en: "Taichung City", authority_zh: "臺中市政府", unit_zh: "水利局水利管理科", unit_en: "Water Resources Bureau, Water Management Section", phone: "04-22289111#53318", address_zh: "台中市豐原區陽明街36號6樓", website: "https://www.taichung.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "臺南市", county_en: "Tainan City", authority_zh: "臺南市政府水利局", unit_zh: "水利局水利行政科", unit_en: "Water Resources Bureau, Water Administration Section", phone: "06-6331455", address_zh: "台南市新營區民治路36號", website: "https://www.tainan.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "高雄市", county_en: "Kaohsiung City", authority_zh: "高雄市政府水利局", unit_zh: "水利局水利養護科", unit_en: "Water Resources Bureau, Water Maintenance Section", phone: "07-7995678#2514", address_zh: "高雄市鳳山區光復路二段132號", website: "https://www.kcg.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "基隆市", county_en: "Keelung City", authority_zh: "基隆市政府", unit_zh: "工務處河川水利科", unit_en: "Public Works Department, River & Water Section", phone: "02-24201122#1917", address_zh: "基隆市義一路1號", website: "https://www.klcg.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "新竹市", county_en: "Hsinchu City", authority_zh: "新竹市政府", unit_zh: "工務處下水道科", unit_en: "Public Works Department, Sewerage Section", phone: "03-5216121-481", address_zh: "新竹市中正路120號", website: "https://www.hccg.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "嘉義市", county_en: "Chiayi City", authority_zh: "嘉義市政府", unit_zh: "工務處水利工程科", unit_en: "Public Works Department, Water Engineering Section", phone: "05-2162988", address_zh: "嘉義市中山路199號", website: "https://www.chiayi.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "新竹縣", county_en: "Hsinchu County", authority_zh: "新竹縣政府", unit_zh: "工務處水利科", unit_en: "Public Works Department, Water Section", phone: "03-5518101-6311", address_zh: "新竹縣竹北市光明六路10號", website: "https://www.hsinchu.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "苗栗縣", county_en: "Miaoli County", authority_zh: "苗栗縣政府", unit_zh: "水利處土石資源科（一般水）／水利科（溫泉水）", unit_en: "Water Resources Department (general water / hot-spring water sections)", phone: "03-7559629 / 037-559211", address_zh: "苗栗市縣府路100號", website: "https://www.miaoli.gov.tw/", note_zh: "前者為一般水、後者為溫泉水；一般水電話區碼與苗栗不符，為水權資訊網原文，撥打前請先向縣府總機確認。", note_en: "The general-water phone area code does not match Miaoli; transcribed verbatim from the source - confirm via the county switchboard first." },
+    CountyOffice { county_zh: "彰化縣", county_en: "Changhua County", authority_zh: "彰化縣政府", unit_zh: "水利資源處水利管理科", unit_en: "Water Resources Department, Water Management Section", phone: "04-7266335", address_zh: "彰化市公園路一段409號", website: "https://www.chcg.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "南投縣", county_en: "Nantou County", authority_zh: "南投縣政府", unit_zh: "工務處水利工程科", unit_en: "Public Works Department, Water Engineering Section", phone: "049-2222729", address_zh: "南投市中興路660號", website: "https://www.nantou.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "雲林縣", county_en: "Yunlin County", authority_zh: "雲林縣政府", unit_zh: "水利處水利行政科", unit_en: "Water Resources Department, Water Administration Section", phone: "05-5523546", address_zh: "雲林縣斗六市雲林路二段515號", website: "https://www.yunlin.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "嘉義縣", county_en: "Chiayi County", authority_zh: "嘉義縣政府", unit_zh: "水利處水利行政科", unit_en: "Water Resources Department, Water Administration Section", phone: "05-3620123-8767", address_zh: "嘉義縣太保市祥和一路東段1號", website: "https://www.cyhg.gov.tw/", note_zh: "縣府官網 TLS 設定較舊，2026-12-25 標準驗證失敗（DH key too small），部分瀏覽器可能無法開啟；申請請以電話/水權資訊網為準。", note_en: "County website TLS is outdated and failed standard verification on 2026-12-25 (DH key too small); some browsers may not open it. Use phone / the Water Rights Information Network." },
+    CountyOffice { county_zh: "屏東縣", county_en: "Pingtung County", authority_zh: "屏東縣政府", unit_zh: "水利處水利行政科", unit_en: "Water Resources Department, Water Administration Section", phone: "08-7320415#6846、6854、6848、6844", address_zh: "屏東市自由路527號", website: "https://www.pthg.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "宜蘭縣", county_en: "Yilan County", authority_zh: "宜蘭縣政府", unit_zh: "水利資源處水利行政科", unit_en: "Water Resources Department, Water Administration Section", phone: "03-9251000#8151、8155、8156、8159、8160、8167", address_zh: "宜蘭市凱旋里3鄰縣政北路1號", website: "https://www.e-land.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "花蓮縣", county_en: "Hualien County", authority_zh: "花蓮縣政府", unit_zh: "建設處水利科", unit_en: "Construction Department, Water Section", phone: "03-8224127", address_zh: "花蓮市府前路17號", website: "https://www.hl.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "臺東縣", county_en: "Taitung County", authority_zh: "臺東縣政府", unit_zh: "工務局水利課建設處", unit_en: "Public Works Bureau, Water Section (verbatim from source)", phone: "089-3475550", address_zh: "臺東市中山路276號", website: "https://www.taitung.gov.tw/", note_zh: "承辦單位與電話為水權資訊網原文，格式異常，撥打前請先向縣府總機確認。", note_en: "Unit and phone transcribed verbatim from the source with unusual formatting; confirm via the county switchboard first." },
+    CountyOffice { county_zh: "澎湖縣", county_en: "Penghu County", authority_zh: "澎湖縣政府", unit_zh: "工務處下水道科", unit_en: "Public Works Department, Sewerage Section", phone: "06-9264620", address_zh: "澎湖縣馬公市治平路32號", website: "https://www.penghu.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "金門縣", county_en: "Kinmen County", authority_zh: "金門縣政府", unit_zh: "工務處水利科", unit_en: "Public Works Department, Water Section", phone: "082-312752", address_zh: "金門縣金城鎮民生路60號", website: "https://www.kinmen.gov.tw/", note_zh: "", note_en: "" },
+    CountyOffice { county_zh: "連江縣", county_en: "Lienchiang County", authority_zh: "連江縣政府", unit_zh: "環資局資源管理科", unit_en: "Environment & Resources Bureau, Resource Management Section", phone: "083-626520", address_zh: "連江縣南竿鄉復興村214-3號", website: "https://www.matsu.gov.tw/", note_zh: "", note_en: "" },
+];
+
+fn counties_json() -> Vec<Value> {
+    COUNTY_OFFICES
+        .iter()
+        .map(|c| json!({
+            "county_zh": c.county_zh, "county_en": c.county_en,
+            "authority_zh": c.authority_zh,
+            "unit_zh": c.unit_zh, "unit_en": c.unit_en,
+            "phone": c.phone, "address_zh": c.address_zh,
+            "website": c.website,
+            "apply_org_url": "https://wr.wra.gov.tw/WRTInfoFrontEnd/Apply/ApplyOrg",
+            "note_zh": c.note_zh, "note_en": c.note_en,
+        }))
+        .collect()
+}
+
+async fn apply_api() -> Response {
+    Json(json!({
+        "title_zh": "地下水申請與核發資訊（非官方整理）",
+        "title_en": "Groundwater application & issuance guide (unofficial summary)",
+        "disclaimer_zh": "本頁為非官方整理，僅供申請前準備參考；流程、應備文件、規費與期限以水利法、地下水管制辦法、水權登記收費標準、2025-11-11 訂定之水權登記申請作業指引及受理機關最新公告為準。地下水水權由鑿井引水地點所在直轄市、縣（市）政府受理。",
+        "disclaimer_en": "Unofficial summary for preparation only. Procedure, documents, fees and deadlines follow the Water Act, Groundwater Control Regulations, water-rights registration fee standard, the 2025-11-11 registration guideline, and the receiving authority's latest announcements. Groundwater rights are received by the city/county government where the well is located.",
+        "verified": "2026-12-25",
+        "process": [
+            {"step": 1, "zh": "確認管制區與用地：先查鑿井地點是否位於地下水第一/二級管制區（以公告地籍地段為準）、土地權屬與用水標的；管制區內新鑿井僅限法規列舉態樣（第一級更嚴格）。", "en": "Check control area and land: whether the well site is in a Level-1/2 groundwater control area (announced cadastral sections govern), land ownership and water-use purpose. New wells in control areas are limited to the statutory cases (stricter for Level 1)."},
+            {"step": 2, "zh": "興辦申請：檢具水利建造物建造申請書、工程計畫書圖與說明書、土地所有人同意書或管理機關許可使用證明、水權登記申請書與相關證明文件，向主管機關申請興辦水利事業（鑿井）；審查併行審核水權要件並會（履）勘。", "en": "Development application: submit the hydraulic-structure construction application, engineering plans, landowner consent or land-use permit, water-rights registration application and supporting documents; the authority reviews water-rights requirements in parallel and inspects the site."},
+            {"step": 3, "zh": "鑿井施工與竣工：取得建造核准後施工；竣工後辦理抽水試驗、鑿井地層斷面圖等，取得水利建造物合格證明。", "en": "Drilling and completion: drill after construction approval; on completion, run the pumping test, prepare the stratigraphic section, and obtain the structure compliance certificate."},
+            {"step": 4, "zh": "水權登記申請：填具地下水水權登記申請書，備齊身分證明、用水範圍資料表（可先上傳水權用水範圍管理系統檢核）、需用水量計算、用水範圍證明文件等，繳納規費後向水源所在地縣市政府提出（書面當面/郵寄或線上登打，依受理機關規定）。", "en": "Water-rights registration: file the groundwater registration application with ID documents, water-use-area table (pre-checkable in the online water-use-area system), water-demand calculations and use-area proof, pay the fees, and submit to the county/city government (in person, by post, or online as the authority provides)."},
+            {"step": 5, "zh": "書件審查與補正：受理機關審查書件，不合規定者通知補正（一般 15 日內通知、30 日內補正，展期以一次為限）。", "en": "Document review and correction: the authority reviews the file and requests corrections if needed (generally notified within 15 days, corrected within 30 days, one extension)."},
+            {"step": 6, "zh": "履勘：書件審查後排定現場履勘，核對引水地點、水井設施與用水範圍。", "en": "Site inspection: after document review, an on-site inspection verifies the intake location, well facilities and use area."},
+            {"step": 7, "zh": "公告與異議：審查通過後公告，利害關係人得於公告期間提出異議，受理機關處理異議後再行核定。", "en": "Public notice and objections: approved cases are publicly announced; interested parties may object during the notice period before final approval."},
+            {"step": 8, "zh": "核發水權狀：核定後發給水權狀（或臨時用水執照）；水權有年限（家用/農業/工業/其他多為 3–5 年），屆滿前應申請展限，變更/移轉/消滅亦須登記。", "en": "Issuance: a water-rights certificate (or temporary-use licence) is issued. Rights have a term (mostly 3-5 years for domestic/agricultural/industrial/other use); apply for extension before expiry, and register changes, transfers or extinguishment."},
+        ],
+        "documents": [
+            {"zh": "地下水水權登記申請書（水權資訊網下載 A3/A4，docx/odt/pdf）", "en": "Groundwater water-rights registration application form (A3/A4, docx/odt/pdf from the Water Rights Information Network)"},
+            {"zh": "申請人身分證明文件（自然人身分證影本；法人/公司/行號登記證明與代表人身分證影本）", "en": "Applicant ID documents (national ID copy; for companies/organisations, registration proof plus representative ID)"},
+            {"zh": "申請登記平面圖（引水地點地段地號、引/輸/排水路線、用水範圍）", "en": "Registration plan map (intake parcel, conveyance/drainage routes, use area)"},
+            {"zh": "引水地點地籍資料（受理機關查詢；必要時土地登記/地籍圖謄本）與土地使用同意書或公有土地許可使用證明", "en": "Cadastral data for the intake site (checked by the authority; transcripts if needed) and land-use consent or public-land use permit"},
+            {"zh": "用水範圍資料表（依用水標的格式，可先上傳用水範圍管理系統檢核）與用水範圍證明文件", "en": "Water-use-area table for the use purpose (pre-checkable online) and use-area supporting proof"},
+            {"zh": "需用水量計算資料；工業/商業另附目的事業主管機關核准文件與用水計畫", "en": "Water-demand calculations; industrial/commercial use also needs sector-authority approval and a water-use plan"},
+            {"zh": "興辦階段：鑿井工程計畫書圖與說明書、抽水機馬力簡易計算表", "en": "Development stage: well-drilling engineering plan/drawings and pump-horsepower calculation"},
+            {"zh": "取得登記：水井抽水試驗紀錄表、鑿井地層斷面圖、水利建造物合格證明", "en": "Acquisition registration: pumping-test record, stratigraphic section, structure compliance certificate"},
+            {"zh": "展限/變更：原水權狀或臨時用水執照正本、歷年逐月引用水量紀錄表、量水設備證明", "en": "Extension/change: original certificate, monthly water-use records, metering-equipment proof"},
+        ],
+        "fees": {
+            "zh": "登記費 NT$1,200 + 狀照費 NT$500 + 履勘費（臺北市/基隆市/新竹市/嘉義市及離島 NT$500；其他直轄市、縣（市）NT$1,000；中央主管機關 NT$1,500）。農業用水得免收；消滅登記免登記費。鑿井查勘費另計（同履勘費額，依各縣市規定）。",
+            "en": "Registration NT$1,200 + certificate NT$500 + inspection fee (Taipei/Keelung/Hsinchu City/Chiayi City and offshore islands NT$500; other cities/counties NT$1,000; central authority NT$1,500). Agricultural use may be exempt; extinguishment registration has no registration fee. Well-drilling inspection is charged separately per local rules."
+        },
+        "timeline": {
+            "zh": "水權登記處理期間一般為 52 個工作天（臨時用水 45 個工作天），不含補正、異議、訴訟等期間；以受理機關公告為準。",
+            "en": "Registration processing is generally 52 working days (45 for temporary use), excluding correction/objection/litigation periods; the receiving authority's announcement governs."
+        },
+        "laws": [
+            {"name_zh": "水利法", "name_en": "Water Act", "url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0110001"},
+            {"name_zh": "地下水管制辦法", "name_en": "Groundwater Control Regulations", "url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0110026"},
+            {"name_zh": "水權登記收費標準", "name_en": "Water-Rights Registration Fee Standard", "url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0110025"},
+            {"name_zh": "水權登記申請作業指引（2025-11-11 訂定，行政院公報）", "name_en": "Water-Rights Registration Guideline (2025-11-11, Executive Yuan Gazette)", "url": "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg031212/ch04/type2/gov31/num7/Eg.htm"},
+        ],
+        "official_links": [
+            {"name_zh": "經濟部水利署水權資訊網（申請書表、公告查詢）", "name_en": "WRA Water Rights Information Network (forms, announcement search)", "url": "https://wr.wra.gov.tw/", "status": "verified-200-2026-12-25"},
+            {"name_zh": "申辦受理機關單位資訊一覽表", "name_en": "Receiving-authority directory", "url": "https://wr.wra.gov.tw/WRTInfoFrontEnd/Apply/ApplyOrg", "status": "verified-200-2026-12-25"},
+            {"name_zh": "水權用水範圍管理系統（用水範圍資料表檢核/上傳）", "name_en": "Water-use-area management system (table pre-check/upload)", "url": "https://wr.wra.gov.tw/waterregion", "status": "verified-200-2026-12-25"},
+            {"name_zh": "水利署地下水管制區公告", "name_en": "WRA groundwater control-area announcement", "url": "https://www.wra.gov.tw/cp.aspx?n=45935", "status": "verified-200-2026-12-25"},
+            {"name_zh": "水利署常見問答：辦理水權登記要向哪個單位申請", "name_en": "WRA FAQ: where to apply for water-rights registration", "url": "https://www.wra.gov.tw/News_Content.aspx?n=4797&s=10201&sms=9071", "status": "verified-200-2026-12-25"},
+            {"name_zh": "地下水鑿井業管理資訊系統（各縣市承辦聯絡方式）", "name_en": "Groundwater well-drilling industry system (county contacts)", "url": "https://web.wra.gov.tw/wragwds/GWInfo/contact", "status": "verified-200-2026-12-25"},
+            {"name_zh": "水利空間資訊服務平台（管制區圖層查詢）", "name_en": "WRA GIS platform (control-area layers)", "url": "https://gic.wra.gov.tw/Gis/", "status": "verified-200-2026-12-25"},
+        ],
+        "counties": counties_json(),
+        "counties_note_zh": "22 縣市受理單位/電話/地址轉錄自水權資訊網申辦受理機關一覽表（2026-12-25 連結實測 200）；縣市官網逐一 HTTP 驗證（嘉義縣官網 TLS 驗證失敗，已於該列標示）。組織調整或分機異動可能使資料過時，申請前請電話確認；查不到或格式異常者已誠實標示，不假造。",
+        "counties_note_en": "Receiving unit/phone/address for the 22 counties/cities transcribed from the Water Rights Information Network directory (link verified 200 on 2026-12-25); each county website was HTTP-checked (Chiayi County TLS failed and is flagged in its row). Reorganisations may outdated entries - confirm by phone before applying. Missing or malformed entries are flagged, never fabricated.",
+    }))
+    .into_response()
+}
+
+fn subsidence_datasets() -> Vec<Value> {
+    let topic = "https://opendata.wra.gov.tw/datasets?topic_name=%E5%9C%B0%E5%B1%A4%E4%B8%8B%E9%99%B7&page=1";
+    vec![
+        json!({"name_zh": "水利署地層下陷 GNSS 測站監測資訊", "name_en": "WRA land-subsidence GNSS station monitoring", "url": "https://data.gov.tw/dataset/36694", "integrated": true, "note_zh": "本工具已串接：38 站每日高程月平均趨勢（工具估算，非官方速率）", "note_en": "Integrated: monthly-mean trends for 38 stations (tool estimate, not official rates)"}),
+        json!({"name_zh": "水利空間資訊服務平台提供之水利署地層下陷 GNSS 測站圖", "name_en": "WRA GIS platform GNSS subsidence station map (LASUBSTA)", "url": topic, "integrated": true, "note_zh": "本工具已串接：maps.wra.gov.tw LASUBSTA 圖層 42 站座標，供 GNSS 圖台上圖", "note_en": "Integrated: LASUBSTA layer coordinates for 42 stations, used on the GNSS map"}),
+        json!({"name_zh": "水利署地層下陷累積下陷量等值線", "name_en": "WRA cumulative subsidence contours", "url": "https://data.gov.tw/dataset/58361", "integrated": true, "note_zh": "本工具已串接圖檔目錄（KML/SHP 下載連結）", "note_en": "Integrated as a map-file catalog (KML/SHP download links)"}),
+        json!({"name_zh": "水利署地層下陷平均下陷速率等值線", "name_en": "WRA mean subsidence-rate contours", "url": "https://data.gov.tw/dataset/58362", "integrated": true, "note_zh": "本工具已串接圖檔目錄（KML/SHP 下載連結）", "note_en": "Integrated as a map-file catalog (KML/SHP download links)"}),
+        json!({"name_zh": "水利署地層下陷 GNSS 測站基本資料", "name_en": "WRA GNSS subsidence station basic data", "url": topic, "integrated": false, "note_zh": "目錄連結（水利資料開放平台地層下陷主題）；基本資料未另串接", "note_en": "Catalog link (WRA open-data subsidence topic); basic data not separately integrated"}),
+        json!({"name_zh": "水利署地層下陷深層水準樁基本資料", "name_en": "WRA deep-benchmark basic data", "url": "https://data.gov.tw/dataset/58335", "integrated": false, "note_zh": "目錄連結；年度基本資料檔未串接", "note_en": "Catalog link; annual basic-data file not integrated"}),
+        json!({"name_zh": "水利署地層下陷深層水準樁監測資訊", "name_en": "WRA deep-benchmark monitoring", "url": "https://data.gov.tw/dataset/58339", "integrated": false, "note_zh": "目錄連結；年度監測資訊檔未串接", "note_en": "Catalog link; annual monitoring file not integrated"}),
+        json!({"name_zh": "水利署地層下陷磁環分層監測井基本資料", "name_en": "WRA magnetic-ring compaction-well basic data", "url": "https://data.gov.tw/dataset/41571", "integrated": false, "note_zh": "目錄連結；基本資料未串接", "note_en": "Catalog link; basic data not integrated"}),
+        json!({"name_zh": "水利署地層下陷磁環分層監測井監測資訊", "name_en": "WRA magnetic-ring compaction-well monitoring", "url": topic, "integrated": false, "note_zh": "目錄連結（水利資料開放平台地層下陷主題）；監測資訊未串接", "note_en": "Catalog link (WRA open-data subsidence topic); monitoring data not integrated"}),
+        json!({"name_zh": "水利空間資訊服務平台提供之水利署磁環分層式地層下陷監測井圖", "name_en": "WRA GIS platform magnetic-ring monitoring-well map", "url": topic, "integrated": false, "note_zh": "目錄連結；圖資未上圖（同平台 subasta 圖層）", "note_en": "Catalog link; layer not mapped (subasta layer on the same platform)"}),
+        json!({"name_zh": "水利空間資訊服務平台提供之地層下陷水準高程檢測點", "name_en": "WRA GIS platform subsidence levelling points", "url": topic, "integrated": false, "note_zh": "目錄連結；圖資未上圖（同平台 SWWRB 圖層）", "note_en": "Catalog link; layer not mapped (SWWRB layer on the same platform)"}),
+    ]
+}
+
+async fn subsidence_datasets_api() -> Response {
+    let rows = subsidence_datasets();
+    Json(json!({
+        "source_zh": "經濟部水利署水利資料開放平台「地層下陷」主題資料集（共 11 筆，2026-12-25 實測）",
+        "source_en": "WRA open-data platform 'land subsidence' topic datasets (11 datasets, verified 2026-12-25)",
+        "total": rows.len(),
+        "integrated": rows.iter().filter(|r| r["integrated"] == json!(true)).count(),
+        "note_zh": "已串接者於本工具呈現；未串接者僅提供目錄與官方連結，不假造數值。下陷速率圖台標示為工具估算、非官方速率。",
+        "note_en": "Integrated datasets are shown in this tool; the rest are catalog + official links only, with no fabricated values. Map subsidence rates are tool estimates, not official rates.",
+        "datasets": rows,
     }))
     .into_response()
 }
@@ -1339,6 +1739,35 @@ async fn export_csv(State(app): State<App>, Query(q): Query<ExportQ>) -> Respons
                     out.push('\n');
                 }
             }
+            "counties" => {
+                out.push_str("# taiwan-groundwater 22 county/city water-rights receiving authorities; source: WRA Water Rights Information Network directory (verified 2026-12-25), confirm phone before calling\n");
+                out.push_str("county_zh,county_en,authority_zh,unit_zh,unit_en,phone,address_zh,website,apply_org_url,note_zh\n");
+                for c in counties_json() {
+                    let cols = ["county_zh", "county_en", "authority_zh", "unit_zh", "unit_en", "phone", "address_zh", "website", "apply_org_url", "note_zh"];
+                    out.push_str(&cols.iter().map(|k| csv_cell(&c[*k])).collect::<Vec<_>>().join(","));
+                    out.push('\n');
+                }
+            }
+            "control-areas" => {
+                let (features, _, _, _) = load_control_areas(&app).await?;
+                out.push_str("# taiwan-groundwater GWCONARE control-area feature summary (geometry simplified on map; legal extent = announced cadastral sections); source: maps.wra.gov.tw gwconare/gwconare2\n");
+                out.push_str("level,level_zh,section_zh,section_code,section_no,town_code\n");
+                for f in &features {
+                    let pr = &f["properties"];
+                    let cols = ["level", "level_zh", "section_zh", "section_code", "section_no", "town_code"];
+                    out.push_str(&cols.iter().map(|k| csv_cell(&pr[*k])).collect::<Vec<_>>().join(","));
+                    out.push('\n');
+                }
+            }
+            "subsidence-datasets" => {
+                out.push_str("# taiwan-groundwater WRA land-subsidence open datasets catalog (11); source: opendata.wra.gov.tw subsidence topic (verified 2026-12-25)\n");
+                out.push_str("name_zh,name_en,url,integrated,note_zh\n");
+                for d in subsidence_datasets() {
+                    let cols = ["name_zh", "name_en", "url", "integrated", "note_zh"];
+                    out.push_str(&cols.iter().map(|k| csv_cell(&d[*k])).collect::<Vec<_>>().join(","));
+                    out.push('\n');
+                }
+            }
             _ => return Err(format!("unknown dataset: {dataset}")),
         }
         Ok(())
@@ -1376,6 +1805,14 @@ async fn sources(State(app): State<App>) -> Response {
     let (g_ok, g_n, g_stale, g_err) = probe(URL_GNSS, TTL_SLOW).await;
     let (c_ok, c_n, c_stale, c_err) = probe(URL_CONTOUR_CUM, TTL_SLOW).await;
     let (r_ok, r_n, r_stale, r_err) = probe(URL_CONTOUR_RATE, TTL_SLOW).await;
+    let (gw_ok, gw_n, gw_stale, gw_err) = match load_control_areas(&app).await {
+        Ok((_, n1, n2, stale)) => (true, n1 + n2, stale, String::new()),
+        Err(e) => (false, 0, false, e),
+    };
+    let (la_ok, la_n, la_stale, la_err) = match load_gnss_coords(&app).await {
+        Ok((_, n, stale)) => (true, n, stale, String::new()),
+        Err(e) => (false, 0, false, e),
+    };
 
     let mk = |id: &str,
               name_zh: &str,
@@ -1422,8 +1859,8 @@ async fn sources(State(app): State<App>) -> Response {
             mk("iow-realtime", "水利署 IoW 即時地下水位", "WRA IoW realtime groundwater level",
                "", "none", "/api/realtime",
                i_ok, i_n, i_stale, i_err,
-               "免驗證端點實測 782 站最新水位；與井況井號無公開對接鍵，不做逐井配對宣稱。",
-               "No-auth endpoint, 782 stations verified; no public join key to the well-profile IDs, so no per-well pairing is claimed."),
+               "免驗證端點實測 782 站最新水位；井號無公開對接鍵，圖台僅以站名+縣市唯一對接歷年平均計算即時距平，對接不到標示無法判讀。",
+               "No-auth endpoint, 782 stations verified; no public ID join key, so the map joins historical means only on a unique name+county match and marks the rest unknown."),
             mk("gnss-subsidence", "水利署地層下陷 GNSS 測站監測資訊", "WRA land-subsidence GNSS station monitoring",
                "https://data.gov.tw/dataset/36694", "none", "/api/subsidence",
                g_ok, g_n, g_stale, g_err,
@@ -1439,6 +1876,34 @@ async fn sources(State(app): State<App>) -> Response {
                r_ok, r_n, r_stale, r_err,
                "2002-2025 年逐年區域平均下陷速率等值線圖檔（KML/SHP）；速率值在圖檔內，非即時沉陷速率。",
                "Yearly regional mean-rate contour files 2002-2025 (KML/SHP); rate values live inside the map files, not realtime rates."),
+            mk("gwconare-control-areas", "地下水管制區 GWCONARE（第一/二級）", "Groundwater control areas GWCONARE (Level 1/2)",
+               "", "none", "/api/control-areas",
+               gw_ok, gw_n, gw_stale, gw_err,
+               "maps.wra.gov.tw ArcGIS MapServer gwconare（第一級 1 個 MultiPolygon）/gwconare2（第二級 11 個）免金鑰 GeoJSON 實測可用，WMS GetCapabilities 200；圖台幾何簡化約 55 m，管制範圍以公告地籍地段為準。",
+               "Key-free GeoJSON verified on maps.wra.gov.tw ArcGIS MapServer gwconare (Level 1, 1 MultiPolygon) / gwconare2 (Level 2, 11 features); WMS GetCapabilities 200. Map geometry simplified to ~55 m; legal extent is the announced cadastral sections."),
+            mk("lasubsta-gnss-coords", "地層下陷 GNSS 測站圖 LASUBSTA（座標）", "GNSS subsidence station map LASUBSTA (coordinates)",
+               "", "none", "/api/subsidence",
+               la_ok, la_n, la_stale, la_err,
+               "同 MapServer 圖層 19 實測 42 站座標，以站號對接 38 站 GNSS 趨勢上圖；下陷速率為工具估算、非官方速率。",
+               "Layer 19 of the same MapServer, 42 station coordinates verified, matched by station code to the 38 GNSS trend stations; rates are tool estimates, not official."),
+            {
+                "id": "water-rights-apply-directory",
+                "name_zh": "水權資訊網申辦受理機關一覽表 + 22 縣市官網",
+                "name_en": "Water Rights Information Network receiving-authority directory + 22 county websites",
+                "data_gov_tw": null, "auth": "none", "api": "/api/apply",
+                "status": "ok", "records": 22, "stale": false, "error": null,
+                "note_zh": "受理單位/電話/地址轉錄自水權資訊網（2026-12-25 連結實測 200），縣市官網逐一 HTTP 驗證（嘉義縣 TLS 失敗已標示）；申請前請電話確認。",
+                "note_en": "Unit/phone/address transcribed from the Water Rights Information Network (verified 200 on 2026-12-25); county websites HTTP-checked individually (Chiayi County TLS failure flagged). Confirm by phone before applying.",
+            },
+            {
+                "id": "subsidence-datasets-catalog",
+                "name_zh": "水利署地層下陷開放資料集目錄（11 筆）",
+                "name_en": "WRA land-subsidence open-dataset catalog (11 datasets)",
+                "data_gov_tw": null, "auth": "none", "api": "/api/subsidence/datasets",
+                "status": "ok", "records": 11, "stale": false, "error": null,
+                "note_zh": "水利資料開放平台地層下陷主題共 11 筆；已串接 4 筆（GNSS 監測、GNSS 測站圖、累積/速率等值線目錄），其餘目錄+官方連結。",
+                "note_en": "11 datasets under the WRA open-data subsidence topic; 4 integrated (GNSS monitoring, GNSS station map, cumulative/rate contour catalogs), the rest catalog + official links.",
+            },
             {
                 "id": "gsmma-insar",
                 "name_zh": "地質調查及礦業管理署 InSAR 地表變形",
@@ -1542,6 +2007,10 @@ async fn main() {
         .route("/api/wells/summary", get(wells_summary))
         .route("/api/realtime", get(realtime_api))
         .route("/api/subsidence", get(subsidence_api))
+        .route("/api/subsidence/datasets", get(subsidence_datasets_api))
+        .route("/api/map/wells", get(map_wells_api))
+        .route("/api/control-areas", get(control_areas_api))
+        .route("/api/apply", get(apply_api))
         .route("/api/export.csv", get(export_csv))
         .route("/api/import", post(import_api))
         .with_state(app_state)
@@ -1664,6 +2133,42 @@ mod tests {
         assert!(!is_personal_column("level_m"));
         let rows = parse_csv("year,level,holder_name\n2024,1.5,\"A, B\"\n");
         assert_eq!(rows[1][2], "A, B");
+    }
+
+    #[test]
+    fn realtime_and_subsidence_categories() {
+        assert_eq!(classify_realtime(Some(-1.2), true), "decline");
+        assert_eq!(classify_realtime(Some(-0.3), true), "slight-decline");
+        assert_eq!(classify_realtime(Some(0.0), true), "near-normal");
+        assert_eq!(classify_realtime(Some(0.4), true), "rise");
+        // unknown must never read as safe/normal
+        assert_eq!(classify_realtime(None, true), "unknown");
+        assert_eq!(classify_realtime(Some(0.0), false), "unknown");
+        assert_eq!(classify_subsidence(Some(-4.0), false), "fast");
+        assert_eq!(classify_subsidence(Some(-2.0), false), "moderate");
+        assert_eq!(classify_subsidence(Some(-0.5), false), "slow");
+        assert_eq!(classify_subsidence(Some(0.2), false), "stable-or-rising");
+        assert_eq!(classify_subsidence(Some(-4.0), true), "unknown");
+        assert_eq!(classify_subsidence(None, false), "unknown");
+        assert_eq!(gnss_station_code("A130600LSANES"), "ANES");
+    }
+
+    #[test]
+    fn county_directory_and_datasets_complete() {
+        assert_eq!(COUNTY_OFFICES.len(), 22);
+        let mut names: Vec<&str> = COUNTY_OFFICES.iter().map(|c| c.county_zh).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 22);
+        for c in COUNTY_OFFICES {
+            assert!(!c.phone.is_empty() && !c.unit_zh.is_empty());
+            assert!(c.website.starts_with("https://"));
+            assert!(!c.county_en.is_empty() && !c.unit_en.is_empty());
+        }
+        let ds = subsidence_datasets();
+        assert_eq!(ds.len(), 11);
+        assert_eq!(ds.iter().filter(|d| d["integrated"] == json!(true)).count(), 4);
+        assert_eq!(counties_json().len(), 22);
     }
 
     #[test]

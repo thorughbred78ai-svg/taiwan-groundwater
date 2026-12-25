@@ -36,11 +36,14 @@ Start the platform first, create your own bot with BotFather, then set the two e
 | `/wells [縣市或關鍵字]` | 觀測井清單（縣市/鄉鎮、年平均、距平、井深） |
 | `/realtime [縣市或關鍵字]` | IoW 即時地下水位站 |
 | `/summary [縣市]` | 縣市距平中位數彙總 |
+| `/control` | 地下水管制區第一/二級圖形數、判讀邊界與官方連結 |
+| `/apply [縣市]` | 申請流程、規費與受理機關（22 縣市，可指定縣市） |
+| `/subsidence` | 地層下陷 GNSS 趨勢前 5 站（工具估算，非官方速率） |
 | `/subscribe [縣市或關鍵字]` | 訂閱即時水位更新推播（以目前觀測時間為基準，不補推舊資料） |
 | `/unsubscribe`、`/subscriptions` | 取消／查看訂閱 |
 | `/id` | 顯示 chat id |
 
-也可直接輸入「狀態」、「觀測井」、「即時」、「彙總」。
+也可直接輸入「狀態」、「觀測井」、「即時」、「彙總」、「管制區」、「申請」、「下陷」。
 
 ## 測試 / Test
 
@@ -53,6 +56,6 @@ python3 telegram/bot.py --dry-run            # 查詢本機 API 並印出，不�
 ## 限制 / Limitations
 
 - 範例採 long polling、單機 JSON 狀態，適合個人／小規模使用；多人正式服務請改 webhook、資料庫與權限控管。
-- 推播以即時站「站號+觀測時間」去重；訂閱範圍太大時更新筆數多，建議以縣市或站名訂閱。`/api/sources`、`/api/subsidence` 上游較慢，本範例未串接。
+- 推播以即時站「站號+觀測時間」去重；訂閱範圍太大時更新筆數多，建議以縣市或站名訂閱。`/api/sources` 上游較慢，本範例未串接；`/subsidence` 首次查詢需抓 GNSS 上游，可能較慢。
 - Long polling with a single-machine JSON state; for multi-user production use a webhook, a database, and proper access control.
-- Pushes are de-duplicated by station + observation timestamp; subscribe by county or station name to limit volume. The slower `/api/sources` and `/api/subsidence` endpoints are not wired in this example.
+- Pushes are de-duplicated by station + observation timestamp; subscribe by county or station name to limit volume. The slower `/api/sources` endpoint is not wired in this example; the first `/subsidence` query fetches the GNSS upstream and may be slow.

@@ -1,6 +1,6 @@
 ---
 name: taiwan-groundwater
-description: "地下水觀測井目錄、年度/歷年水位統計與距平、IoW即時水位、GNSS地層下陷趨勢、等值線圖檔目錄、CSV匯入趨勢檢定（Mann-Kendall）。資料即時抓取水利署開放資料並快取。Observation-well catalog, annual/historical level statistics, IoW realtime levels, GNSS subsidence trends, contour catalog and CSV trend tests; upstream open data fetched live with cache. 使用者要查地下水觀測井、水位統計/距平、即時地下水位、GNSS下陷趨勢，或給CSV做趨勢檢定時。Use for groundwater wells, level statistics, realtime levels, subsidence trends and CSV trend tests."
+description: "地下水觀測井目錄、年度/歷年水位統計與距平、IoW即時水位、GIS圖台即時著色、地下水管制區GWCONARE、申請與核發資訊與22縣市受理機關、GNSS地層下陷趨勢與圖台、等值線圖檔目錄、下陷開放資料集目錄、CSV匯入趨勢檢定（Mann-Kendall）。資料即時抓取水利署開放資料並快取。Observation-well catalog, annual/historical statistics, IoW realtime levels, GIS map colouring, GWCONARE control areas, application guide and 22-county authorities, GNSS subsidence trends/map, contour and dataset catalogs, CSV trend tests; upstream open data fetched live with cache. 使用者要查地下水觀測井、水位統計/距平、即時地下水位、管制區、鑿井/水權申請、受理機關、GNSS下陷趨勢，或給CSV做趨勢檢定時。Use for groundwater wells, levels, control areas, well/water-rights applications, receiving authorities, subsidence trends and CSV trend tests."
 ---
 
 # 台灣地下水與地層下陷分析（taiwan-groundwater）
@@ -40,8 +40,12 @@ curl http://127.0.0.1:8908/api/health   # 先確認服務已啟動
 | GET | `/api/wells` | 觀測井清單 | query county?,zone?,status?=active|disused|all,q?,limit? | JSON 井清單與來源/年度資訊（含stale標示） |
 | GET | `/api/wells/summary` | 距平中位數彙總 | query group?=county|zone | JSON {group,annual_year,rows[{name,wells,active,with_annual,median_annual_avg_m}],note_zh,note_en,stale} |
 | GET | `/api/realtime` | IoW即時地下水位 | query county?,q?,limit? | JSON 站清單與{total_stations,fresh_1h,latest_timestamp} |
-| GET | `/api/subsidence` | GNSS趨勢+等值線目錄 | - | JSON {gnss{...stations},contours目錄,source_zh,source_en} |
-| GET | `/api/export.csv` | CSV匯出 | query dataset?=wells|county-summary|realtime|gnss|contours | CSV |
+| GET | `/api/subsidence` | GNSS趨勢（含座標/圖台分類）+等值線目錄 | - | JSON {gnss{...stations,mapped_stations},contours目錄,source_zh,source_en} |
+| GET | `/api/subsidence/datasets` | 水利署下陷開放資料集目錄（11筆） | - | JSON {total,integrated,datasets[{name_zh,name_en,url,integrated}]} |
+| GET | `/api/map/wells` | GIS圖台即時井點著色 | - | JSON {total,matched,category_counts,points[{lat,lon,level_m,anomaly_realtime_m,category}]}（category=decline/slight-decline/near-normal/rise/unknown；unknown不代表安全） |
+| GET | `/api/control-areas` | GWCONARE管制區GeoJSON | - | JSON {level1_features,level2_features,wms_url,official_links,geojson}（幾何簡化約55m，範圍以公告地籍為準） |
+| GET | `/api/apply` | 申請與核發資訊+22縣市目錄 | - | JSON {process,documents,fees,timeline,laws,official_links,counties[22]}（非官方整理） |
+| GET | `/api/export.csv` | CSV匯出 | query dataset?=wells|county-summary|realtime|gnss|contours|counties|control-areas|subsidence-datasets | CSV |
 | POST | `/api/import` | CSV趨勢檢定（不存檔） | {csv:"year,well,level_m\n2015,A,12.4\n..."} | JSON {rows_used,rows_skipped,dropped_personal_columns,groups[趨勢檢定結果],note_zh} |
 
 ## curl 範例 / Examples
@@ -64,7 +68,8 @@ curl -X POST http://127.0.0.1:8908/api/import -H 'content-type: application/json
 
 - 年度統計僅最新一年、歷年統計為每井彙總，無逐年水位序列；距平為兩者差值，非長期趨勢檢定。
 - 井況個別列縣市/地址不一致、歷年統計個別極值含哨兵值（-99.99等已排除）；分層代碼表未公開於詮釋資料。
-- IoW即時站與井況井號無公開對接鍵，不做逐井配對。
+- IoW即時站與井況井號無公開對接鍵；圖台僅站名+縣市唯一對接，unknown（灰）不代表安全，Agent不得宣稱安全。
+- 管制區幾何簡化約55m，個案是否位於管制區以公告地籍地段與受理機關認定為準；申請資訊非官方整理，電話申請前須確認。
 - GNSS趨勢為工具估計非官方速率；跳階站（>15cm月跳階）斜率僅供參考。
 - 等值線為圖檔目錄，速率/下陷量數值在KML/SHP內，本工具未解析圖檔內容。
 - 資料著作權歸原提供機關所有；僅供統計查詢參考，行政決策請以主管機關最新公告為準並經專業判斷。

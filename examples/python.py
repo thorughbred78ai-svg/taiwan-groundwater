@@ -35,7 +35,24 @@ def main():
     fastest = subsidence["gnss"]["rows"][0]
     print("fastest GNSS trend (tool estimate):", fastest["name"],
           fastest["ols_slope_cm_per_year"], "cm/yr")
-    print("contour files:", subsidence["contours"]["files"])
+    print("contour files:", subsidence["contours"]["files"],
+          "GNSS mapped:", subsidence["gnss"]["mapped_stations"])
+
+    map_wells = get("/api/map/wells")
+    print("map wells:", map_wells["total"], "matched:", map_wells["matched"],
+          map_wells["category_counts"])  # unknown != safe
+
+    control = get("/api/control-areas")
+    print("control areas L1/L2:", control["level1_features"],
+          control["level2_features"])  # legal extent = announced sections
+
+    apply_info = get("/api/apply")
+    print("apply counties:", len(apply_info["counties"]),
+          "process steps:", len(apply_info["process"]))
+
+    datasets = get("/api/subsidence/datasets")
+    print("subsidence datasets:", datasets["total"],
+          "integrated:", datasets["integrated"])
 
     # Trend test on a user series (Mann-Kendall + Theil-Sen + OLS)
     csv = "year,well,level_m\n" + "\n".join(

@@ -17,7 +17,11 @@
 | `taiwan_groundwater_get_api_wells` | GET `/api/wells` | 觀測井清單 |
 | `taiwan_groundwater_get_api_wells_summary` | GET `/api/wells/summary` | 距平中位數彙總 |
 | `taiwan_groundwater_get_api_realtime` | GET `/api/realtime` | IoW即時地下水位 |
-| `taiwan_groundwater_get_api_subsidence` | GET `/api/subsidence` | GNSS趨勢+等值線目錄 |
+| `taiwan_groundwater_get_api_subsidence` | GET `/api/subsidence` | GNSS趨勢（含座標）+等值線目錄 |
+| `taiwan_groundwater_get_api_subsidence_datasets` | GET `/api/subsidence/datasets` | 下陷開放資料集目錄（11筆） |
+| `taiwan_groundwater_get_api_map_wells` | GET `/api/map/wells` | GIS圖台即時井點著色 |
+| `taiwan_groundwater_get_api_control_areas` | GET `/api/control-areas` | GWCONARE管制區GeoJSON |
+| `taiwan_groundwater_get_api_apply` | GET `/api/apply` | 申請資訊+22縣市受理機關 |
 | `taiwan_groundwater_get_api_export_csv` | GET `/api/export.csv` | CSV匯出 |
 | `taiwan_groundwater_post_api_import` | POST `/api/import` | CSV趨勢檢定（不存檔） |
 
@@ -61,7 +65,7 @@ curl -X POST http://127.0.0.1:8908/api/import -H 'content-type: application/json
 
 - 年度統計僅最新一年、歷年統計為每井彙總，無逐年水位序列；距平為兩者差值，非長期趨勢檢定。
 - 井況個別列縣市/地址不一致、歷年統計個別極值含哨兵值（-99.99等已排除）；分層代碼表未公開於詮釋資料。
-- IoW即時站與井況井號無公開對接鍵，不做逐井配對。
+- IoW即時站與井況井號無公開對接鍵；圖台unknown不代表安全。管制區幾何簡化，範圍以公告地籍為準；申請資訊非官方整理。
 - GNSS趨勢為工具估計非官方速率；跳階站（>15cm月跳階）斜率僅供參考。
 - 等值線為圖檔目錄，速率/下陷量數值在KML/SHP內，本工具未解析圖檔內容。
 - 資料著作權歸原提供機關所有；僅供統計查詢參考，行政決策請以主管機關最新公告為準並經專業判斷。

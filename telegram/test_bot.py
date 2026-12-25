@@ -34,5 +34,36 @@ class BotTest(unittest.TestCase):
             self.assertEqual(bot.new_push_messages(state), [])
 
 
+    def test_control_apply_subsidence_mocked(self):
+        def fake_api_get(path, params=None):
+            if path == "/api/control-areas":
+                return {"level1_features": 1, "level2_features": 11,
+                        "note_zh": "以公告地籍為準",
+                        "official_links": [{"name_zh": "公告",
+                                            "url": "https://example.invalid/"}]}
+            if path == "/api/apply":
+                return {"process": [{"zh": "確認管制區：x"}, {"zh": "興辦申請：y"}],
+                        "fees": {"zh": "登記費 1200"},
+                        "counties": [{"county_zh": "桃園市",
+                                      "authority_zh": "桃園市政府",
+                                      "unit_zh": "水務局水利行政科",
+                                      "phone": "03-3033688#3700",
+                                      "address_zh": "桃園市桃園區成功路一段32號6樓",
+                                      "website": "https://www.tycg.gov.tw/",
+                                      "note_zh": ""}]}
+            if path == "/api/subsidence":
+                return {"gnss": {"rows": [{"station_id": "X", "name": "示範站",
+                        "county": "雲林縣", "sen_slope_cm_per_year": -4.2,
+                        "first_month": "2015-01", "last_month": "2025-12",
+                        "jump_suspected": False}]}}
+            raise AssertionError(path)
+        with patch.object(bot, "api_get", side_effect=fake_api_get):
+            self.assertIn("第一級：1", bot.handle_command("/control", ""))
+            self.assertIn("桃園市政府", bot.handle_command("/apply", "桃園市"))
+            self.assertIn("非官方速率", bot.handle_command("/subsidence", ""))
+            state = {"subscriptions": {}}
+            self.assertIn("管制區", bot.handle_text(123, "管制區", state))
+
+
 if __name__ == "__main__":
     unittest.main()

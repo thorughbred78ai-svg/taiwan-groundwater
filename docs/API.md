@@ -25,8 +25,12 @@ curl http://127.0.0.1:8908/api/health
 | GET | `/api/wells` | 觀測井清單 | query county?,zone?,status?=active|disused|all,q?,limit? | JSON 井清單與來源/年度資訊（含stale標示） |
 | GET | `/api/wells/summary` | 距平中位數彙總 | query group?=county|zone | JSON {group,annual_year,rows[{name,wells,active,with_annual,median_annual_avg_m}],note_zh,note_en,stale} |
 | GET | `/api/realtime` | IoW即時地下水位 | query county?,q?,limit? | JSON 站清單與{total_stations,fresh_1h,latest_timestamp} |
-| GET | `/api/subsidence` | GNSS趨勢+等值線目錄 | - | JSON {gnss{...stations},contours目錄,source_zh,source_en} |
-| GET | `/api/export.csv` | CSV匯出 | query dataset?=wells|county-summary|realtime|gnss|contours | CSV |
+| GET | `/api/subsidence` | GNSS趨勢（含LASUBSTA座標/圖台分類）+等值線目錄 | - | JSON {gnss{...stations,mapped_stations,map_note_zh},contours目錄,source_zh,source_en} |
+| GET | `/api/subsidence/datasets` | 水利署下陷開放資料集目錄 | - | JSON {total:11,integrated:4,datasets[{name_zh,name_en,url,integrated,note_zh}]} |
+| GET | `/api/map/wells` | GIS圖台即時井點著色 | - | JSON {total,matched,category_counts,points[{station_id,name,county,lat,lon,level_m,hist_avg_m,anomaly_realtime_m,category,fresh_24h}]} |
+| GET | `/api/control-areas` | GWCONARE管制區 | - | JSON {level1_features,level2_features,wms_url,official_links,geojson:FeatureCollection} |
+| GET | `/api/apply` | 申請與核發資訊+22縣市目錄 | - | JSON {process[8],documents,fees,timeline,laws,official_links,counties[22]} |
+| GET | `/api/export.csv` | CSV匯出 | query dataset?=wells|county-summary|realtime|gnss|contours|counties|control-areas|subsidence-datasets | CSV |
 | POST | `/api/import` | CSV趨勢檢定（不存檔） | {csv:"year,well,level_m\n2015,A,12.4\n..."} | JSON {rows_used,rows_skipped,dropped_personal_columns,groups[趨勢檢定結果],note_zh} |
 
 ## curl 範例 / Examples
@@ -37,6 +41,10 @@ curl http://127.0.0.1:8908/api/sources
 curl "http://127.0.0.1:8908/api/wells?county=桃園市&limit=20"
 curl "http://127.0.0.1:8908/api/wells/summary?group=county"
 curl "http://127.0.0.1:8908/api/realtime?limit=20"
+curl http://127.0.0.1:8908/api/map/wells
+curl http://127.0.0.1:8908/api/control-areas
+curl http://127.0.0.1:8908/api/apply
+curl http://127.0.0.1:8908/api/subsidence/datasets
 curl -X POST http://127.0.0.1:8908/api/import -H 'content-type: application/json' \
   -d '{"csv":"year,well,level_m\n2015,A,12.4\n2016,A,12.1\n2017,A,11.9"}'
 ```
@@ -53,7 +61,8 @@ curl -X POST http://127.0.0.1:8908/api/import -H 'content-type: application/json
 
 - 年度統計僅最新一年、歷年統計為每井彙總，無逐年水位序列；距平為兩者差值，非長期趨勢檢定。
 - 井況個別列縣市/地址不一致、歷年統計個別極值含哨兵值（-99.99等已排除）；分層代碼表未公開於詮釋資料。
-- IoW即時站與井況井號無公開對接鍵，不做逐井配對。
+- IoW即時站與井況井號無公開對接鍵；`/api/map/wells` 僅站名+縣市唯一對接歷年平均算即時距平，category=unknown（對接不到/逾24h/無值）不代表安全。
+- `/api/control-areas` 幾何簡化約55m僅供概覽，管制範圍以公告地籍地段為準；`/api/apply` 為非官方整理，受理電話申請前須確認（嘉義縣官網TLS失敗已標示）。
 - GNSS趨勢為工具估計非官方速率；跳階站（>15cm月跳階）斜率僅供參考。
 - 等值線為圖檔目錄，速率/下陷量數值在KML/SHP內，本工具未解析圖檔內容。
 - 資料著作權歸原提供機關所有；僅供統計查詢參考，行政決策請以主管機關最新公告為準並經專業判斷。

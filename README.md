@@ -12,7 +12,7 @@
 
 創作者：HHHuang。授權：MIT（見 LICENSE）。台灣水資源開放系列 #7。
 
-Rust axum 單一服務，彙總經濟部水利署免金鑰開放資料：地下水觀測井目錄（井況 + 年度/歷年水位統計）、IoW 即時地下水位、縣市/地下水區水位距平、地層下陷 GNSS 固定站高程趨勢與累積下陷/下陷速率等值線圖檔目錄，並提供水位序列趨勢檢定（Mann-Kendall + Theil-Sen + 迴歸）與 CSV 下載/匯入。下陷趨勢為本工具估計、非官方速率；不假造即時沉陷量。
+Rust axum 單一服務，彙總經濟部水利署免金鑰開放資料：地下水觀測井目錄（井況 + 年度/歷年水位統計）、IoW 即時地下水位、縣市/地下水區水位距平、地層下陷 GNSS 固定站高程趨勢與累積下陷/下陷速率等值線圖檔目錄，並提供水位序列趨勢檢定（Mann-Kendall + Theil-Sen + 迴歸）與 CSV 下載/匯入。**v2.0.0** 新增 GIS 圖台（Leaflet OSM/NLSC 底圖、即時井點依即時距平著色、無法判讀灰色標示）、地下水管制區 GWCONARE 第一/二級上圖、地下水申請與核發資訊頁（流程/應備文件/規費/法規/官方連結）與 22 縣市受理機關目錄、GNSS 下陷圖台與水利署下陷開放資料集目錄（11 筆）。下陷趨勢為本工具估計、非官方速率；不假造即時沉陷量；非官方發布，管制範圍以公告地籍地段為準。
 
 ## 資料來源（實測）
 
@@ -27,6 +27,10 @@ Rust axum 單一服務，彙總經濟部水利署免金鑰開放資料：地下�
 | 水利署地層下陷 GNSS 測站監測資訊 | [data.gov.tw/dataset/36694](https://data.gov.tw/dataset/36694)／`opendata.wra.gov.tw/api/v2/d98a5c3b-…` | 免 | 200，38 站、2011–2025 每日高程 76,970 筆；月平均趨勢估計（Sen 斜率最快約 −5.15 cm/年，雲林秀潭國小 2017–2025）。個別站月平均高程有 >15 cm 跳階（疑設備/基準變更，最大 5.2 m），已標示、排序採 Sen 斜率 | `GET /api/subsidence` |
 | 水利署地層下陷累積下陷量等值線 | [data.gov.tw/dataset/58361](https://data.gov.tw/dataset/58361) | 免 | 200，100 個 KML/SHP 圖檔目錄（地區 × 測量期間，如雲林 1992–2024）；公開者為等值線圖檔、非數值表 | `GET /api/subsidence` |
 | 水利署地層下陷平均下陷速率等值線 | [data.gov.tw/dataset/58362](https://data.gov.tw/dataset/58362) | 免 | 200，48 個圖檔，2002–2025 年逐年區域平均速率等值線（KML/SHP）；速率值在圖檔內、非即時速率 | `GET /api/subsidence` |
+| 地下水管制區 GWCONARE（第一/二級） | `maps.wra.gov.tw` ArcGIS MapServer `gwconare`/`gwconare2`（水利空間資訊服務平台） | 免 | 200，免金鑰 GeoJSON query 可用：第一級圖層 23 共 1 個 MultiPolygon、第二級圖層 24 共 11 個圖形；WMS GetCapabilities（`/arcgis/services/WMS/GIC_WMS/MapServer/WMSServer`）200。圖台幾何簡化約 55 m 僅供概覽，屬性僅地段名/代碼，管制範圍以公告地籍地段為準 | `GET /api/control-areas` |
+| 地層下陷 GNSS 測站圖 LASUBSTA（座標） | 同 MapServer 圖層 19 | 免 | 200，42 站座標，以站號對接 38 站 GNSS 趨勢上圖（38/38） | `GET /api/subsidence` |
+| 水權資訊網受理機關一覽表 + 22 縣市官網 | `wr.wra.gov.tw/WRTInfoFrontEnd/Apply/ApplyOrg` | 免 | 連結實測 200；22 縣市承辦單位/電話/地址轉錄，縣市官網逐一 HTTP 驗證（嘉義縣官網 TLS 驗證失敗已標示）；申請前請電話確認 | `GET /api/apply` |
+| 水利署地層下陷開放資料集目錄 | 水利資料開放平台「地層下陷」主題 | 免 | 共 11 筆；已串接 4 筆（GNSS 監測、GNSS 測站圖、累積/速率等值線目錄），其餘目錄+官方連結 | `GET /api/subsidence/datasets` |
 | 地質調查及礦業管理署 InSAR 地表變形 | — | — | **未串接**：公開以調查報告/PDF 為主，未找到免金鑰機器可讀資料集 | — |
 | 深層水準樁/磁環分層監測井 | [data.gov.tw/dataset/58335](https://data.gov.tw/dataset/58335)、58339 | 免 | **未串接（本版）**：年度基本資料/監測資訊檔，列入後續擴充 | — |
 | MODFLOW 6（USGS，CC0）/FloPy（CC0/BSD） | — | — | 僅參考地下水流與壓密沉陷概念，未內建數值模式；不複製 GPL 程式碼 | — |
@@ -49,7 +53,11 @@ Rust axum 單一服務，彙總經濟部水利署免金鑰開放資料：地下�
 - 縣市變化：縣市/地下水區距平中位數與四分位、井數、井深中位數
 - 地層下陷：GNSS 38 站月平均歷線圖、迴歸/Sen/近 3 年斜率、Mann-Kendall p 值、跳階標示；等值線圖檔目錄（類別/地區篩選、KML/SHP 下載）
 - 趨勢檢定：使用者 CSV 序列（分組）歷線、平均/最高/最低、Mann-Kendall（雙尾含同值校正）、Theil-Sen 與迴歸斜率；民國年自動換算；個資欄位匯入即捨棄
-- CSV 下載：觀測井、縣市彙總、即時水位、GNSS 趨勢、等值線目錄（UTF-8 BOM，含來源註記列）
+- CSV 下載：觀測井、縣市彙總、即時水位、GNSS 趨勢、等值線目錄、22 縣市目錄、管制區清單、下陷資料集目錄（UTF-8 BOM，含來源註記列）
+- GIS 圖台：Leaflet OSM/國土測繪中心 EMAP 底圖切換，即時井點依即時距平著色（下降/略降/接近歷年平均/上升/無法判讀）、管制區第一/二級圖層、GNSS 下陷站圖層開關
+- 管制區頁：第一/二級可鑿井態樣摘要（地下水管制辦法第 5 條）、官方公告/法規連結、管制區清單 CSV
+- 申請與核發頁：興辦→鑿井竣工→水權登記→履勘→公告異議→發狀流程、應備文件、規費（登記 1,200+狀照 500+履勘 500/1,000/1,500）、處理期間、法規與官方連結（逐一驗證）、22 縣市受理機關目錄（單位/電話/地址/官網，可搜尋、CSV 下載）
+- 地層下陷圖台：GNSS 38 站依工具估算 Sen 斜率著色上圖（跳階站灰色無法判讀）+ 水利署下陷開放資料集目錄 11 筆
 - 資料來源頁：串接狀態、上游筆數、未串接原因
 
 ## 語言切換
@@ -64,8 +72,12 @@ GET  /api/sources                                            # 來源與串接�
 GET  /api/wells?county=&zone=&status=active|disused|all&q=&limit=200
 GET  /api/wells/summary?group=county|zone                    # 距平中位數彙總
 GET  /api/realtime?county=&q=&limit=200                      # IoW 即時地下水位
-GET  /api/subsidence                                         # GNSS 趨勢 + 等值線目錄
-GET  /api/export.csv?dataset=wells|county-summary|realtime|gnss|contours
+GET  /api/subsidence                                         # GNSS 趨勢（含座標/圖台分類）+ 等值線目錄
+GET  /api/subsidence/datasets                                # 水利署下陷開放資料集目錄（11 筆）
+GET  /api/map/wells                                          # GIS 圖台即時井點著色（即時距平分類）
+GET  /api/control-areas                                      # GWCONARE 管制區 GeoJSON（第一/二級）
+GET  /api/apply                                              # 申請流程/文件/規費/法規/22 縣市目錄
+GET  /api/export.csv?dataset=wells|county-summary|realtime|gnss|contours|counties|control-areas|subsidence-datasets
 POST /api/import  {"csv":"year,well,level_m\n2015,A,12.4\n2016,A,12.1\n"}
 ```
 
@@ -73,7 +85,7 @@ POST /api/import  {"csv":"year,well,level_m\n2015,A,12.4\n2016,A,12.1\n"}
 
 ## Telegram 查詢與推播範例
 
-[`telegram/`](telegram/) 提供標準函式庫 Python Bot 範例：`/status`、`/wells`、`/realtime`、`/summary` 指令查詢與即時水位訂閱推播。token 只走環境變數、chat id 白名單，詳見 [telegram/README.md](telegram/README.md)。
+[`telegram/`](telegram/) 提供標準函式庫 Python Bot 範例：`/status`、`/wells`、`/realtime`、`/summary`、`/control`、`/apply`、`/subsidence` 指令查詢與即時水位訂閱推播。token 只走環境變數、chat id 白名單，詳見 [telegram/README.md](telegram/README.md)。
 
 ## 建置與執行
 
@@ -129,8 +141,10 @@ curl http://127.0.0.1:8908/                   # 首次連線喚醒
 
 - 年度統計僅最新一年、歷年統計為每井彙總，無逐年水位序列；距平為兩者差值，非長期趨勢檢定
 - 井況個別列縣市/地址不一致、歷年統計個別極值含哨兵值（−99.99 等已排除）；分層代碼表未公開於詮釋資料
-- IoW 即時站與井況井號無公開對接鍵，不做逐井配對
-- GNSS 趨勢為工具估計非官方速率；跳階站（>15 cm 月跳階）斜率僅供參考
+- IoW 即時站與井況井號無公開對接鍵；圖台僅以站名+縣市唯一對接歷年平均計算即時距平（實測 570/782），對接不到/逾 24 小時/無值為「無法判讀」灰色，不代表安全
+- 管制區圖形簡化約 55 m 僅供概覽，是否位於管制區以公告地籍地段與受理機關認定為準，不得以圖判定個案
+- 申請資訊為非官方整理，流程/文件/規費以法規、2025-11-11 水權登記申請作業指引與受理機關公告為準；受理電話申請前請再確認
+- GNSS 趨勢為工具估計非官方速率；跳階站（>15 cm 月跳階）斜率僅供參考，圖台標示無法判讀
 - 等值線為圖檔目錄，速率/下陷量數值在 KML/SHP 內，本工具未解析圖檔內容
 - 資料著作權歸原提供機關所有；本工具僅供統計查詢參考，行政決策請以主管機關最新公告為準並經專業判斷
 
@@ -146,7 +160,7 @@ curl http://127.0.0.1:8908/                   # 首次連線喚醒
 
 Creator: HHHuang. License: MIT (see LICENSE). Taiwan Water Open Series #7.
 
-A single Rust axum service aggregating key-free WRA open data: groundwater observation-well catalog (profile + annual/historical level statistics), IoW realtime groundwater levels, county/zone level anomalies, land-subsidence GNSS height trends and cumulative/rate contour-map catalog, plus level-series trend tests (Mann-Kendall + Theil-Sen + OLS) and CSV download/import. Subsidence trends are this tool's estimates, not official rates; no realtime subsidence is fabricated.
+A single Rust axum service aggregating key-free WRA open data: groundwater observation-well catalog (profile + annual/historical level statistics), IoW realtime groundwater levels, county/zone level anomalies, land-subsidence GNSS height trends and cumulative/rate contour-map catalog, plus level-series trend tests (Mann-Kendall + Theil-Sen + OLS) and CSV download/import. **v2.0.0** adds a GIS map (Leaflet OSM/NLSC basemaps, realtime wells coloured by realtime anomaly, unknown shown in grey), Level-1/2 groundwater control areas (GWCONARE) on the map, a groundwater application & issuance guide (process/documents/fees/laws/official links) with a 22-county receiving-authority directory, a GNSS subsidence map, and the WRA subsidence open-dataset catalog (11 datasets). Subsidence trends are this tool's estimates, not official rates; no realtime subsidence is fabricated. Unofficial release; control-area extent follows the announced cadastral sections.
 
 ## Data sources (verified live)
 
@@ -161,6 +175,10 @@ Verified on 2026-12-25; only key-free sources of sufficient quality are integrat
 | WRA land-subsidence GNSS monitoring | [data.gov.tw/dataset/36694](https://data.gov.tw/dataset/36694) / `opendata.wra.gov.tw/api/v2/d98a5c3b-…` | None | 200, 38 stations, 76,970 daily heights 2011–2025; monthly-mean trend estimates (fastest Sen slope about −5.15 cm/yr, Xiutan Elementary, Yunlin, 2017–2025). Some stations show >15 cm monthly-mean jumps (suspected equipment/datum changes, max 5.2 m), flagged; ranking uses Sen slope | `GET /api/subsidence` |
 | WRA cumulative-subsidence contours | [data.gov.tw/dataset/58361](https://data.gov.tw/dataset/58361) | None | 200, catalog of 100 KML/SHP map files (region × survey period, e.g. Yunlin 1992–2024); contour files, not numeric tables | `GET /api/subsidence` |
 | WRA mean subsidence-rate contours | [data.gov.tw/dataset/58362](https://data.gov.tw/dataset/58362) | None | 200, 48 files, yearly regional mean-rate contours 2002–2025 (KML/SHP); rate values live inside the files, not realtime rates | `GET /api/subsidence` |
+| Groundwater control areas GWCONARE (Level 1/2) | `maps.wra.gov.tw` ArcGIS MapServer `gwconare`/`gwconare2` (WRA GIS platform) | None | 200, key-free GeoJSON query works: Level 1 layer 23 has 1 MultiPolygon, Level 2 layer 24 has 11 features; WMS GetCapabilities (`/arcgis/services/WMS/GIC_WMS/MapServer/WMSServer`) 200. Map geometry simplified to ~55 m for overview; attributes are section name/code only; legal extent is the announced cadastral sections | `GET /api/control-areas` |
+| GNSS subsidence station map LASUBSTA (coordinates) | Same MapServer, layer 19 | None | 200, 42 station coordinates, matched by station code to all 38 GNSS trend stations | `GET /api/subsidence` |
+| Water Rights Information Network authority directory + 22 county websites | `wr.wra.gov.tw/WRTInfoFrontEnd/Apply/ApplyOrg` | None | Link verified 200; unit/phone/address for 22 counties/cities transcribed, each county website HTTP-checked (Chiayi County TLS failure flagged); confirm by phone before applying | `GET /api/apply` |
+| WRA land-subsidence open-dataset catalog | WRA open-data platform, subsidence topic | None | 11 datasets; 4 integrated (GNSS monitoring, GNSS station map, cumulative/rate contour catalogs), the rest catalog + official links | `GET /api/subsidence/datasets` |
 | GSMMA InSAR surface deformation | — | — | **Not integrated**: published mainly as reports/PDFs; no key-free machine-readable dataset found | — |
 | Deep benchmarks / magnetic-ring wells | [data.gov.tw/dataset/58335](https://data.gov.tw/dataset/58335), 58339 | None | **Not integrated in this version**: annual basic/monitoring files, planned expansion | — |
 | MODFLOW 6 (USGS, CC0) / FloPy (CC0/BSD) | — | — | Concept reference for groundwater flow and compaction only; no numerical model built in, no GPL code copied | — |
@@ -183,7 +201,11 @@ Upstream responses are cached server-side (realtime 10 min, annual/monthly data 
 - County change: county/zone anomaly medians and quartiles, well counts, median depth
 - Land subsidence: 38 GNSS stations with monthly hydrographs, OLS/Sen/recent-3y slopes, Mann-Kendall p-values, jump flags; contour-file catalog with kind/region filters and KML/SHP downloads
 - Trend test: user CSV series (grouped) with hydrograph, mean/max/min, Mann-Kendall (two-sided, tie-corrected), Theil-Sen and OLS slopes; ROC years converted; personal columns dropped on import
-- CSV download: wells, county summary, realtime, GNSS trends, contour catalog (UTF-8 BOM with source note rows)
+- CSV download: wells, county summary, realtime, GNSS trends, contour catalog, 22-county directory, control-area list, subsidence dataset catalog (UTF-8 BOM with source note rows)
+- GIS map: Leaflet with OSM / NLSC EMAP basemap switch, realtime wells coloured by realtime anomaly (decline/slight/near-mean/rise/unknown), Level-1/2 control-area layers, GNSS subsidence layer toggle
+- Control areas page: summary of drillable cases in Level-1/2 areas (Groundwater Control Regulations Art. 5), official announcement/law links, control-area list CSV
+- Application & issuance page: development -> drilling/completion -> registration -> inspection -> notice/objections -> issuance, required documents, fees (registration NT$1,200 + certificate NT$500 + inspection NT$500/1,000/1,500), processing time, laws and official links (each verified), searchable 22-county authority directory with CSV download
+- Subsidence map: 38 GNSS stations coloured by tool-estimated Sen slope (jump stations grey/unknown) plus the 11-dataset WRA subsidence catalog
 - Sources page: integration status, upstream row counts, non-integration reasons
 
 ## Language switching
@@ -198,8 +220,12 @@ GET  /api/sources                                            # sources and integ
 GET  /api/wells?county=&zone=&status=active|disused|all&q=&limit=200
 GET  /api/wells/summary?group=county|zone                    # median anomaly aggregates
 GET  /api/realtime?county=&q=&limit=200                      # IoW realtime groundwater
-GET  /api/subsidence                                         # GNSS trends + contour catalog
-GET  /api/export.csv?dataset=wells|county-summary|realtime|gnss|contours
+GET  /api/subsidence                                         # GNSS trends (coords/map category) + contour catalog
+GET  /api/subsidence/datasets                                # WRA subsidence open-dataset catalog (11)
+GET  /api/map/wells                                          # GIS map realtime well colouring (anomaly categories)
+GET  /api/control-areas                                      # GWCONARE control-area GeoJSON (Level 1/2)
+GET  /api/apply                                              # process/documents/fees/laws/22-county directory
+GET  /api/export.csv?dataset=wells|county-summary|realtime|gnss|contours|counties|control-areas|subsidence-datasets
 POST /api/import  {"csv":"year,well,level_m\n2015,A,12.4\n2016,A,12.1\n"}
 ```
 
@@ -207,7 +233,7 @@ Example: [`examples/python.py`](examples/python.py) (Python standard library).
 
 ## Telegram query & push example
 
-[`telegram/`](telegram/) contains a standard-library Python bot example: `/status`, `/wells`, `/realtime`, `/summary` queries plus realtime-level subscription pushes. Token via environment only, chat-ID allow-list; see [telegram/README.md](telegram/README.md).
+[`telegram/`](telegram/) contains a standard-library Python bot example: `/status`, `/wells`, `/realtime`, `/summary`, `/control`, `/apply`, `/subsidence` queries plus realtime-level subscription pushes. Token via environment only, chat-ID allow-list; see [telegram/README.md](telegram/README.md).
 
 ## Build and run
 
@@ -265,8 +291,10 @@ The global allocator is [mimalloc](https://github.com/microsoft/mimalloc) (featu
 
 - Annual statistics hold only the latest year and historical statistics are per-well summaries; there is no yearly level series, and the anomaly is a difference of the two, not a long-term trend test
 - A few profile rows have county/address mismatches; some historical extremes carry sentinel values (−99.99 etc., excluded); no layer-code table is published in the metadata
-- IoW realtime stations have no public join key to profile well IDs; no per-well pairing
-- GNSS trends are tool estimates, not official rates; jump stations (>15 cm monthly jump) slopes are indicative only
+- IoW realtime stations have no public join key to profile well IDs; the map joins historical means only on a unique name+county match (570/782 verified), and unmatched/stale/missing readings are grey 'unknown', not safe
+- Control-area geometry is simplified (~55 m) for overview; whether a parcel is inside follows the announced cadastral sections and the receiving authority, never this map
+- The application guide is an unofficial summary; process/documents/fees follow the laws, the 2025-11-11 registration guideline and authority announcements; confirm phone numbers before applying
+- GNSS trends are tool estimates, not official rates; jump stations (>15 cm monthly jump) slopes are indicative only and shown as unknown on the map
 - Contours are a file catalog; rate/subsidence values inside the KML/SHP files are not parsed by this tool
 - Data copyright belongs to the providing agencies; for statistical reference only, administrative decisions must follow the latest official announcements and professional judgment
 
