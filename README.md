@@ -71,6 +71,10 @@ POST /api/import  {"csv":"year,well,level_m\n2015,A,12.4\n2016,A,12.1\n"}
 
 範例：[`examples/python.py`](examples/python.py)（Python 標準函式庫）。
 
+## Telegram 查詢與推播範例
+
+[`telegram/`](telegram/) 提供標準函式庫 Python Bot 範例：`/status`、`/wells`、`/realtime`、`/summary` 指令查詢與即時水位訂閱推播。token 只走環境變數、chat id 白名單，詳見 [telegram/README.md](telegram/README.md)。
+
 ## 建置與執行
 
 需求：Rust toolchain、系統 `curl`（上游抓取以 curl 子程序進行，免額外 HTTP 相依）。
@@ -200,6 +204,10 @@ POST /api/import  {"csv":"year,well,level_m\n2015,A,12.4\n2016,A,12.1\n"}
 ```
 
 Example: [`examples/python.py`](examples/python.py) (Python standard library).
+
+## Telegram query & push example
+
+[`telegram/`](telegram/) contains a standard-library Python bot example: `/status`, `/wells`, `/realtime`, `/summary` queries plus realtime-level subscription pushes. Token via environment only, chat-ID allow-list; see [telegram/README.md](telegram/README.md).
 
 ## Build and run
 
