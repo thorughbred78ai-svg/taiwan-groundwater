@@ -61,7 +61,7 @@ const URL_HIST: &str =
     "https://opendata.wra.gov.tw/api/v2/d481a040-9603-4450-934e-93c658eaf587?format=JSON&size=100000";
 const URL_IOW: &str = "https://iot.wra.gov.tw/groundwaterlevel/stations";
 const URL_GNSS: &str =
-    "https://opendata.wra.gov.tw/api/v2/d98a5c3b-7e65-4aa2-996c-97215c6074bf?format=JSON&size=200000";
+    "https://opendata.wra.gov.tw/api/v2/d98a5c3b-7e65-4aa2-996c-97215c6074bf?format=JSON&size=100000";
 const URL_CONTOUR_CUM: &str =
     "https://opendata.wra.gov.tw/api/v2/7e6172b9-b67d-4c71-b2e1-15f42dbd9b53?format=JSON&size=100000";
 const URL_CONTOUR_RATE: &str =
@@ -75,6 +75,14 @@ struct App {
 // ---------- upstream fetch (curl subprocess, cached) ----------
 
 async fn curl_text(url: &str) -> Result<String, String> {
+    // One retry: the WRA open-data host occasionally drops large responses.
+    match curl_once(url).await {
+        Ok(body) => Ok(body),
+        Err(_) => curl_once(url).await,
+    }
+}
+
+async fn curl_once(url: &str) -> Result<String, String> {
     let out = tokio::process::Command::new("curl")
         .args([
             "-sL",
