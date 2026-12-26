@@ -1,3 +1,19 @@
+# Taiwan Groundwater — Wells, subsidence and trends
+
+> **Pain point:** Groundwater decline and land subsidence are invisible until damage shows. This analyzes observation wells, IoW realtime levels, GNSS subsidence and Mann-Kendall trends.
+
+[English](#english) | [繁體中文](#zh-tw)
+
+**One-line install:** `git clone https://github.com/thorughbred78ai-svg/taiwan-groundwater && cd taiwan-groundwater && cargo run --release → http://127.0.0.1:8908`
+
+![screenshot](docs/screenshot.png)
+
+**Ecosystem:** [Taiwan GIS AI](https://github.com/thorughbred78ai-svg/taiwan-gis-ai) · [Gov Data MCP](https://github.com/thorughbred78ai-svg/taiwan-gov-data-mcp) · [Showcase](https://thorughbred78ai-svg.github.io/)
+
+---
+
+<a id="zh-tw"></a>
+
 # 台灣地下水與地層下陷分析（taiwan-groundwater）
 
 [繁體中文](#繁體中文) | [English](#english)
