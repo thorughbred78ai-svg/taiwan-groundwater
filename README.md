@@ -28,7 +28,7 @@
 
 創作者：HHHuang。授權：MIT（見 LICENSE）。台灣水資源開放系列 #7。
 
-Rust axum 單一服務，彙總經濟部水利署免金鑰開放資料：地下水觀測井目錄（井況 + 年度/歷年水位統計）、IoW 即時地下水位、縣市/地下水區水位距平、地層下陷 GNSS 固定站高程趨勢與累積下陷/下陷速率等值線圖檔目錄，並提供水位序列趨勢檢定（Mann-Kendall + Theil-Sen + 迴歸）與 CSV 下載/匯入。**v2.0.0** 新增 GIS 圖台（Leaflet OSM/NLSC 底圖、即時井點依即時距平著色、無法判讀灰色標示）、地下水管制區 GWCONARE 第一/二級上圖、地下水申請與核發資訊頁（流程/應備文件/規費/法規/官方連結）與 22 縣市受理機關目錄、GNSS 下陷圖台與水利署下陷開放資料集目錄（11 筆）。下陷趨勢為本工具估計、非官方速率；不假造即時沉陷量；非官方發布，管制範圍以公告地籍地段為準。
+Rust axum 單一服務，彙總經濟部水利署免金鑰開放資料：地下水觀測井目錄（井況 + 年度/歷年水位統計）、IoW 即時地下水位、縣市/地下水區水位距平、地層下陷 GNSS 固定站高程趨勢與累積下陷/下陷速率等值線圖檔目錄，並提供水位序列趨勢檢定（Mann-Kendall + Theil-Sen + 迴歸）與 CSV 下載/匯入。**v2.0.0** 新增 GIS 圖台（MapLibre GL JS OSM/NLSC 底圖、即時井點依即時距平著色、無法判讀灰色標示）、地下水管制區 GWCONARE 第一/二級上圖、地下水申請與核發資訊頁（流程/應備文件/規費/法規/官方連結）與 22 縣市受理機關目錄、GNSS 下陷圖台與水利署下陷開放資料集目錄（11 筆）。下陷趨勢為本工具估計、非官方速率；不假造即時沉陷量；非官方發布，管制範圍以公告地籍地段為準。
 
 ## 資料來源（實測）
 
@@ -70,7 +70,7 @@ Rust axum 單一服務，彙總經濟部水利署免金鑰開放資料：地下�
 - 地層下陷：GNSS 38 站月平均歷線圖、迴歸/Sen/近 3 年斜率、Mann-Kendall p 值、跳階標示；等值線圖檔目錄（類別/地區篩選、KML/SHP 下載）
 - 趨勢檢定：使用者 CSV 序列（分組）歷線、平均/最高/最低、Mann-Kendall（雙尾含同值校正）、Theil-Sen 與迴歸斜率；民國年自動換算；個資欄位匯入即捨棄
 - CSV 下載：觀測井、縣市彙總、即時水位、GNSS 趨勢、等值線目錄、22 縣市目錄、管制區清單、下陷資料集目錄（UTF-8 BOM，含來源註記列）
-- GIS 圖台：Leaflet OSM/國土測繪中心 EMAP 底圖切換，即時井點依即時距平著色（下降/略降/接近歷年平均/上升/無法判讀）、管制區第一/二級圖層、GNSS 下陷站圖層開關
+- GIS 圖台：MapLibre GL JS OSM/國土測繪中心 EMAP 底圖切換，即時井點依即時距平著色（下降/略降/接近歷年平均/上升/無法判讀）、管制區第一/二級圖層、GNSS 下陷站圖層開關
 - 管制區頁：第一/二級可鑿井態樣摘要（地下水管制辦法第 5 條）、官方公告/法規連結、管制區清單 CSV
 - 申請與核發頁：興辦→鑿井竣工→水權登記→履勘→公告異議→發狀流程、應備文件、規費（登記 1,200+狀照 500+履勘 500/1,000/1,500）、處理期間、法規與官方連結（逐一驗證）、22 縣市受理機關目錄（單位/電話/地址/官網，可搜尋、CSV 下載）
 - 地層下陷圖台：GNSS 38 站依工具估算 Sen 斜率著色上圖（跳階站灰色無法判讀）+ 水利署下陷開放資料集目錄 11 筆
@@ -176,7 +176,7 @@ curl http://127.0.0.1:8908/                   # 首次連線喚醒
 
 Creator: HHHuang. License: MIT (see LICENSE). Taiwan Water Open Series #7.
 
-A single Rust axum service aggregating key-free WRA open data: groundwater observation-well catalog (profile + annual/historical level statistics), IoW realtime groundwater levels, county/zone level anomalies, land-subsidence GNSS height trends and cumulative/rate contour-map catalog, plus level-series trend tests (Mann-Kendall + Theil-Sen + OLS) and CSV download/import. **v2.0.0** adds a GIS map (Leaflet OSM/NLSC basemaps, realtime wells coloured by realtime anomaly, unknown shown in grey), Level-1/2 groundwater control areas (GWCONARE) on the map, a groundwater application & issuance guide (process/documents/fees/laws/official links) with a 22-county receiving-authority directory, a GNSS subsidence map, and the WRA subsidence open-dataset catalog (11 datasets). Subsidence trends are this tool's estimates, not official rates; no realtime subsidence is fabricated. Unofficial release; control-area extent follows the announced cadastral sections.
+A single Rust axum service aggregating key-free WRA open data: groundwater observation-well catalog (profile + annual/historical level statistics), IoW realtime groundwater levels, county/zone level anomalies, land-subsidence GNSS height trends and cumulative/rate contour-map catalog, plus level-series trend tests (Mann-Kendall + Theil-Sen + OLS) and CSV download/import. **v2.0.0** adds a GIS map (MapLibre GL JS OSM/NLSC basemaps, realtime wells coloured by realtime anomaly, unknown shown in grey), Level-1/2 groundwater control areas (GWCONARE) on the map, a groundwater application & issuance guide (process/documents/fees/laws/official links) with a 22-county receiving-authority directory, a GNSS subsidence map, and the WRA subsidence open-dataset catalog (11 datasets). Subsidence trends are this tool's estimates, not official rates; no realtime subsidence is fabricated. Unofficial release; control-area extent follows the announced cadastral sections.
 
 ## Data sources (verified live)
 
@@ -218,7 +218,7 @@ Upstream responses are cached server-side (realtime 10 min, annual/monthly data 
 - Land subsidence: 38 GNSS stations with monthly hydrographs, OLS/Sen/recent-3y slopes, Mann-Kendall p-values, jump flags; contour-file catalog with kind/region filters and KML/SHP downloads
 - Trend test: user CSV series (grouped) with hydrograph, mean/max/min, Mann-Kendall (two-sided, tie-corrected), Theil-Sen and OLS slopes; ROC years converted; personal columns dropped on import
 - CSV download: wells, county summary, realtime, GNSS trends, contour catalog, 22-county directory, control-area list, subsidence dataset catalog (UTF-8 BOM with source note rows)
-- GIS map: Leaflet with OSM / NLSC EMAP basemap switch, realtime wells coloured by realtime anomaly (decline/slight/near-mean/rise/unknown), Level-1/2 control-area layers, GNSS subsidence layer toggle
+- GIS map: MapLibre GL JS with OSM / NLSC EMAP basemap switch, realtime wells coloured by realtime anomaly (decline/slight/near-mean/rise/unknown), Level-1/2 control-area layers, GNSS subsidence layer toggle
 - Control areas page: summary of drillable cases in Level-1/2 areas (Groundwater Control Regulations Art. 5), official announcement/law links, control-area list CSV
 - Application & issuance page: development -> drilling/completion -> registration -> inspection -> notice/objections -> issuance, required documents, fees (registration NT$1,200 + certificate NT$500 + inspection NT$500/1,000/1,500), processing time, laws and official links (each verified), searchable 22-county authority directory with CSV download
 - Subsidence map: 38 GNSS stations coloured by tool-estimated Sen slope (jump stations grey/unknown) plus the 11-dataset WRA subsidence catalog
@@ -326,3 +326,8 @@ For AI agents: see [SKILL.md](SKILL.md), [docs/API.md](docs/API.md), and [mcp/RE
 - 台灣水資源開放系列入口 / Taiwan Water Open Series portal: https://github.com/thorughbred78ai-svg/taiwan-water-open-series
 - 全部公開專案 / All public projects: https://github.com/thorughbred78ai-svg?tab=repositories
 - 創作者 / Creator: HHHuang（MIT License）
+
+## 地圖引擎 / Map engine
+
+- 繁體中文：互動地圖使用 MapLibre GL JS 4.7.1 與 OpenFreeMap 向量圖磚（OpenStreetMap 資料）；NLSC 臺灣通用電子地圖與 WMS 疊圖仍可切換。縮放、拖曳、popup 與搜尋行為維持不變；無資料或無法判讀時不標示安全。
+- English: Interactive maps use MapLibre GL JS 4.7.1 with OpenFreeMap vector tiles (OpenStreetMap data); NLSC e-Map raster and WMS overlays remain switchable. Zoom, pan, popups and search are preserved; missing or cannot-judge data is never shown as safe.
