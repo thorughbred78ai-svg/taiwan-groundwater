@@ -1,6 +1,6 @@
 [package]
 name = "taiwan-groundwater"
-version = "2.1.0"
+version = "2.1.1"
 edition = "2021"
 description = "台灣地下水與地層下陷分析 / Taiwan groundwater & land-subsidence analysis: well catalog, IoW realtime levels, GIS map colouring, GWCONARE control areas, application guide and 22-county authorities, GNSS subsidence trends/map, contour and dataset catalogs, Mann-Kendall trend tests (Rust axum, bilingual zh-TW/EN)"
 license = "MIT"
