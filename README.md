@@ -337,3 +337,11 @@ For AI agents: see [SKILL.md](SKILL.md), [docs/API.md](docs/API.md), and [mcp/RE
 By default the server binds `127.0.0.1` on its default port. Set `PORT` to change the port, or `BIND_ADDR=host:port` to override the full bind address (e.g. `BIND_ADDR=127.0.0.1:9000`). If the address is already in use, the program prints an error and exits non-zero. Binding a non-loopback address exposes the service to your network — do so only intentionally.
 
 預設綁定 `127.0.0.1` 與預設埠。可用 `PORT` 改埠，或以 `BIND_ADDR=host:port` 覆寫完整綁定位址（例如 `BIND_ADDR=127.0.0.1:9000`）。位址已被占用時，程式會印出錯誤並以非零狀態退出。綁定非 loopback 位址會將服務暴露於網路，請僅在有意為之時使用。
+
+## STAC 目錄 / STAC catalog
+
+- `GET /stac` — STAC 1.0.0 Catalog（core + collections，不宣稱 item-search）
+- `GET /stac/collections`、`GET /stac/collections/{id}`、`GET /stac/collections/{id}/items`
+- Collections（9）：觀測井井況、年度統計、歷年統計、IoW 即時水位、GNSS 下陷監測、累積/速率等值線目錄、地下水管制區第一/二級。時間範圍上游未知，標 `cannot_judge`、item `datetime: null`，不假造、不代表安全。管制區幾何簡化僅供概覽，範圍以公告地籍為準。
+
+STAC 1.0.0 catalog (core + collections only, no item-search claim) over 9 datasets: well registry, annual/historical statistics, IoW realtime levels, GNSS subsidence, contour catalogs and level-1/2 control areas. Unknown temporal extent is `cannot_judge` with `datetime: null` — never fabricated, never means safe.

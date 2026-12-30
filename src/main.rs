@@ -48,8 +48,9 @@
 // 即時資料快取 10 分鐘、年/月資料快取 6 小時，抓取失敗回舊快取並標 stale。
 
 #[cfg(feature = "mimalloc")]
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+service_core::define_global_allocator!();
+
+mod stac;
 
 use axum::{
     extract::{Query, State},
@@ -417,13 +418,7 @@ fn now_epoch() -> i64 {
 }
 
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
+    tw_data_utils::days_from_civil(y, m as u32, d as u32)
 }
 
 /// ISO8601 "2026-12-25T11:00:00+08:00" (or without offset, treated as +08:00) -> epoch.
@@ -1433,49 +1428,7 @@ async fn subsidence_datasets_api() -> Response {
 
 /// Minimal RFC4180-style CSV parser (quotes, escaped quotes, CRLF, BOM).
 fn parse_csv(text: &str) -> Vec<Vec<String>> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    let mut row: Vec<String> = Vec::new();
-    let mut field = String::new();
-    let mut in_quotes = false;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if in_quotes {
-            if c == '"' {
-                if chars.peek() == Some(&'"') {
-                    field.push('"');
-                    chars.next();
-                } else {
-                    in_quotes = false;
-                }
-            } else {
-                field.push(c);
-            }
-        } else {
-            match c {
-                '"' => in_quotes = true,
-                ',' => {
-                    row.push(field.trim().to_string());
-                    field = String::new();
-                }
-                '\n' => {
-                    row.push(field.trim().to_string());
-                    field = String::new();
-                    if row.iter().any(|f| !f.is_empty()) {
-                        rows.push(row);
-                    }
-                    row = Vec::new();
-                }
-                '\r' => {}
-                _ => field.push(c),
-            }
-        }
-    }
-    row.push(field.trim().to_string());
-    if row.iter().any(|f| !f.is_empty()) {
-        rows.push(row);
-    }
-    rows
+    tw_data_utils::parse_csv(text)
 }
 
 const PERSONAL_HINTS: &[&str] = &[
@@ -1625,11 +1578,7 @@ struct ExportQ {
 }
 
 fn csv_escape(s: &str) -> String {
-    if s.contains(',') || s.contains('"') || s.contains('\n') {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
+    tw_data_utils::csv_escape(s)
 }
 
 fn csv_cell(v: &Value) -> String {
@@ -1942,63 +1891,6 @@ async fn health() -> impl IntoResponse {
 
 // ---------- systemd socket activation + idle auto-exit (house pattern) ----------
 
-static LAST_ACTIVITY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-fn idle_now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
-async fn track_activity(
-    req: axum::extract::Request,
-    next: axum::middleware::Next,
-) -> axum::response::Response {
-    LAST_ACTIVITY.store(idle_now_secs(), std::sync::atomic::Ordering::Relaxed);
-    next.run(req).await
-}
-
-fn spawn_idle_exit() {
-    LAST_ACTIVITY.store(idle_now_secs(), std::sync::atomic::Ordering::Relaxed);
-    let timeout: u64 = std::env::var("IDLE_TIMEOUT_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(600);
-    if timeout == 0 {
-        return;
-    }
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(timeout.min(5).max(1)));
-        let last = LAST_ACTIVITY.load(std::sync::atomic::Ordering::Relaxed);
-        if idle_now_secs().saturating_sub(last) >= timeout {
-            println!("idle timeout ({timeout}s) reached, exiting");
-            std::process::exit(0);
-        }
-    });
-}
-
-async fn make_listener(addr: &str) -> std::io::Result<tokio::net::TcpListener> {
-    let listen_fds: i32 = std::env::var("LISTEN_FDS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-    #[cfg(unix)]
-    return if listen_fds >= 1 {
-        use std::os::unix::io::FromRawFd;
-        // systemd passes the listening socket as fd 3.
-        let std_listener = unsafe { std::net::TcpListener::from_raw_fd(3) };
-        std_listener.set_nonblocking(true)?;
-        tokio::net::TcpListener::from_std(std_listener)
-    } else {
-        tokio::net::TcpListener::bind(&addr).await
-    };
-    #[cfg(not(unix))]
-    {
-        let _ = listen_fds;
-        tokio::net::TcpListener::bind(&addr).await
-    }
-}
 
 #[tokio::main]
 async fn main() {
@@ -2018,21 +1910,29 @@ async fn main() {
         .route("/api/control-areas", get(control_areas_api))
         .route("/api/apply", get(apply_api))
         .route("/api/export.csv", get(export_csv))
+        .route("/stac", get(stac::stac_root))
+        .route("/stac/collections", get(stac::stac_collections))
+        .route("/stac/collections/{id}", get(stac::stac_collection))
+        .route("/stac/collections/{id}/items", get(stac::stac_items))
         .route("/api/import", post(import_api))
         .with_state(app_state)
-        .layer(axum::middleware::from_fn(track_activity));
+        ;
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(8908);
-    let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| format!("127.0.0.1:{port}"));
+    let addr = service_core::resolve_bind(std::env::var("BIND_ADDR").ok().as_deref(), None, port);
     println!("taiwan-groundwater listening on http://{addr}");
-    let listener = match make_listener(&addr).await {
+    let listener = match service_core::runtime::make_listener(&addr).await {
         Ok(v) => v,
         Err(e) => { eprintln!("error: cannot bind {addr}: {e} (address already in use or invalid; set PORT or BIND_ADDR to a free address)"); std::process::exit(1); }
     };
-    spawn_idle_exit();
-    if let Err(e) = axum::serve(listener, app).await { eprintln!("error: server failed: {e}"); std::process::exit(1); }
+    let activity = std::sync::Arc::new(service_core::Activity::new());
+    let idle_secs = service_core::idle_secs_from_env();
+    let app = service_core::runtime::with_activity_tracking(app, activity.clone());
+    if let Err(e) = axum::serve(listener, app)
+        .with_graceful_shutdown(service_core::runtime::shutdown_signal(activity, idle_secs))
+        .await { eprintln!("error: server failed: {e }"); std::process::exit(1); }
 }
 
 #[cfg(test)]
