@@ -345,3 +345,10 @@ By default the server binds `127.0.0.1` on its default port. Set `PORT` to chang
 - Collections（9）：觀測井井況、年度統計、歷年統計、IoW 即時水位、GNSS 下陷監測、累積/速率等值線目錄、地下水管制區第一/二級。時間範圍上游未知，標 `cannot_judge`、item `datetime: null`，不假造、不代表安全。管制區幾何簡化僅供概覽，範圍以公告地籍為準。
 
 STAC 1.0.0 catalog (core + collections only, no item-search claim) over 9 datasets: well registry, annual/historical statistics, IoW realtime levels, GNSS subsidence, contour catalogs and level-1/2 control areas. Unknown temporal extent is `cannot_judge` with `datetime: null` — never fabricated, never means safe.
+
+---
+
+## Offline behaviour / 離線行為
+
+- 繁體中文：本機服務可離線啟動，但前端 CDN 資源與地圖圖磚需連網，離線時地圖可能空白、部分前端功能不可用；上游即時資料亦需連線至官方來源，斷網或來源失敗時資料無法更新、可能缺漏或過期，不得視為即時狀態或安全結論（無法判讀不等於安全）。本套未提供 service worker 離線快取。
+- English: The local service starts offline, but CDN assets and map tiles need connectivity, so offline the map may be blank and some front-end features unavailable; upstream realtime data also requires reaching the official sources, and when the network or a source fails the data cannot update and may be missing or stale — never treat it as live state or a safety conclusion (cannot-judge is not safe). No service-worker offline cache is provided.
