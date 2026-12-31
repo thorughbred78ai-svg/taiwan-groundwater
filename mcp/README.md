@@ -54,7 +54,7 @@
 ```bash
 curl http://127.0.0.1:8908/api/health
 curl http://127.0.0.1:8908/api/sources
-curl "http://127.0.0.1:8908/api/wells?county=桃園市&limit=20"
+curl "http://127.0.0.1:8908/api/wells?county=<縣市名稱>&limit=20"
 curl "http://127.0.0.1:8908/api/wells/summary?group=county"
 curl "http://127.0.0.1:8908/api/realtime?limit=20"
 curl -X POST http://127.0.0.1:8908/api/import -H 'content-type: application/json' \
