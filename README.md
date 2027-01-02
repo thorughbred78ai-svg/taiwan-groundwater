@@ -20,7 +20,7 @@
 
 ## 繁體中文
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-groundwater)](https://github.com/thorughbred78ai-svg/taiwan-groundwater/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water%20Open%20Series-%237-0e7c9c)](#台灣水資源開放系列)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-groundwater)](https://github.com/thorughbred78ai-svg/taiwan-groundwater/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water%20Open%20Series-%237-0e7c9c)](#台灣水資源開放系列)
 
 ![主畫面截圖 Screenshot](docs/screenshot.png)
 
@@ -168,13 +168,13 @@ curl http://127.0.0.1:8908/                   # 首次連線喚醒
 
 ## English
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-groundwater)](https://github.com/thorughbred78ai-svg/taiwan-groundwater/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water%20Open%20Series-%237-0e7c9c)](#taiwan-water-open-series)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/thorughbred78ai-svg/taiwan-groundwater)](https://github.com/thorughbred78ai-svg/taiwan-groundwater/releases) [![Rust](https://img.shields.io/badge/Rust-axum-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/) [![Taiwan Water Open Series](https://img.shields.io/badge/Taiwan%20Water%20Open%20Series-%237-0e7c9c)](#taiwan-water-open-series)
 
 ![Screenshot](docs/screenshot.png)
 
 **Quick start:** `git clone https://github.com/thorughbred78ai-svg/taiwan-groundwater.git && cd taiwan-groundwater && cargo run --release`, then open <http://127.0.0.1:8908>. Prebuilt binary (Linux x86_64) on [Releases](https://github.com/thorughbred78ai-svg/taiwan-groundwater/releases).
 
-Creator: HHHuang. License: MIT (see LICENSE). Taiwan Water Open Series #7.
+Creator: HHHuang. License: MIT OR Apache-2.0 (see LICENSE). Taiwan Water Open Series #7.
 
 A single Rust axum service aggregating key-free WRA open data: groundwater observation-well catalog (profile + annual/historical level statistics), IoW realtime groundwater levels, county/zone level anomalies, land-subsidence GNSS height trends and cumulative/rate contour-map catalog, plus level-series trend tests (Mann-Kendall + Theil-Sen + OLS) and CSV download/import. **v2.0.0** adds a GIS map (MapLibre GL JS OSM/NLSC basemaps, realtime wells coloured by realtime anomaly, unknown shown in grey), Level-1/2 groundwater control areas (GWCONARE) on the map, a groundwater application & issuance guide (process/documents/fees/laws/official links) with a 22-county receiving-authority directory, a GNSS subsidence map, and the WRA subsidence open-dataset catalog (11 datasets). Subsidence trends are this tool's estimates, not official rates; no realtime subsidence is fabricated. Unofficial release; control-area extent follows the announced cadastral sections.
 
